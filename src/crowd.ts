@@ -103,8 +103,8 @@ export function population(seed: number) {
   const crowd = [...people, ...readers].map((p, i) => new Walker(p, i))
   const speaker = new Walker(identity(8111 * seed, 4, 0, 21), crowd.length, 1)
   const friend = new Walker(identity(5639 * seed, 1, 1, 22), crowd.length + 1, -1)
-  speaker.companion = friend
-  friend.companion = speaker
+  speaker.join(friend)
+  friend.join(speaker)
   return [...crowd, speaker, friend]
 }
 
@@ -189,6 +189,10 @@ export class Walker {
   peer: Walker | null = null
   companion: Walker | null = null
   dialogue: ReturnType<typeof conversation> | null = null
+  join(friend: Walker) {
+    this.companion = friend
+    this.dialogue = conversation(this.time, this.pairSide, this.p.seed + friend.p.seed)
+  }
   private until = 0
   constructor(
     readonly p: Person,

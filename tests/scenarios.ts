@@ -387,3 +387,35 @@ for (const seed of [1, 4, 7, 12, 18]) {
 console.log({ closest, shoeGap, longestWait, passes, glanced })
 if (closest < 0.6 || closest > 0.73 || shoeGap < 0.14 || longestWait > 8 || passes < 25 || glanced < 25)
   throw Error('Crowd spacing, yielding or awareness regression')
+
+// Follow the companions for a complete circuit, including both bends.
+const pair = population(1).filter((w) => w.companion)
+if (pair.length !== 2 || pair[0].companion !== pair[1] || pair[1].companion !== pair[0])
+  throw Error('Missing conversation partners')
+const turns = [0, 0], gestures = [0, 0]
+let contact = 0, twoHands = 0
+let previous = pair.map(pose)
+for (let n = 0; n < 45 / dt; n++) {
+  for (const w of pair) w.tick(dt, pair)
+  const frames = pair.map(pose)
+  const gap = frames[0].pos.distanceTo(frames[1].pos)
+  if (!(gap > 0.8 && gap < 1.2)) throw Error('Pair lost formation')
+  if (pair[0].gaze > 0.8 && pair[1].gaze < -0.8) contact++
+  if (pair.every((w) => w.status === 'Talking')) throw Error('Overlapping speaking turns')
+  for (const [i, frame] of frames.entries()) {
+    if (pair[i].status === 'Talking' && frame.face.jaw > 0.23) turns[i]++
+    const raised = frame.limbs.filter((arm) => arm.wrist.y > frame.chest.y - 0.31)
+    if (raised.length) gestures[i]++
+    if (!i && raised.length === 2) twoHands++
+    for (const [j, limb] of frame.limbs.entries()) {
+      const last = previous[i].limbs[j]
+      if (limb.wrist.distanceTo(last.wrist) > 4 * dt) throw Error('Discontinuous conversational gesture')
+      const f = limb.foot
+      if (f.planted && last.foot.planted && f.pivot === last.foot.pivot &&
+          f.contact.distanceTo(last.foot.contact) > 0.001) throw Error('Companion slipped on a planted foot')
+    }
+  }
+  previous = frames
+}
+if (Math.min(...turns) < 1 / dt || contact < 2 / dt || twoHands < 1 / dt || gestures[0] < 1.5 * gestures[1])
+  throw Error('Missing conversational movement')

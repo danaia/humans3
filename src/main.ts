@@ -254,7 +254,8 @@ async function start() {
         Math.min(0.34, 0.62 / toward.length()) * clamp((w.gap(interaction) + 1) / 1.2),
       )
     }
-    goal.y = w ? w.p.height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
+    const height = w ? Math.max(w.p.height, pair?.p.height ?? 0) : 1.75
+    goal.y = w ? height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
     // Keep the phone above the playback controls while the walker crouches.
     if (target && w.action === 'pickup') {
       const u = w.actionTime / w.duration
@@ -280,7 +281,7 @@ async function start() {
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
     const fit = Math.max(1, (phone ? 0.57 : pair ? 0.71 : 0) / camera.aspect)
-    const d = distance * fit * (w ? w.p.height / 1.75 : 1) * (innerHeight < 550 ? 1.18 : 1)
+    const d = distance * fit * (height / 1.75) * (innerHeight < 550 ? 1.18 : 1)
     const r = d * Math.cos(pitch)
     const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
     dest.add(look)

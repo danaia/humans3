@@ -1,6 +1,6 @@
 # Stride
 
-Eighteen walkers share a city crossing with three people reading their phones on the sidewalk. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Twenty walkers share a city block with three people reading their phones on the sidewalk. Two companions walk and talk on the outer crossings. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -9,7 +9,7 @@ npm run dev
 
 ## Follow a walk
 
-- Click a person to follow them. The left and right arrows cycle through all 21 people. The numbers 1–9 select the first nine. Esc returns to the street.
+- Click a person to follow them. The left and right arrows cycle through all 23 people. The numbers 1–9 select the first nine. Esc returns to the street.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
 - **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
 - Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
@@ -27,12 +27,15 @@ Open **Scenarios** in street view to follow an available pedestrian, or click a 
 - **Pick up phone** places a phone ahead of the planned stop. The walker plants both feet, crouches, lifts the phone, turns it upright and slides it into their right front pocket.
 - **Near miss** follows two oncoming walkers as they notice each other, shorten their steps and turn their shoulders to pass. The planner prefers the selected walker when a suitable pair is available.
 - **Walk around** asks the person ahead to pick up a phone. The camera follows the approaching walker as they choose a path around the crouching person. Follow person 10 in the opening scene for a spontaneous example.
+- **Walk & talk** follows companions 22 and 23 together. The walker in teal punctuates a story with one or both hands. The listener nods, looks ahead and makes smaller gestures when replying. Switch to **Portrait** for the facial movements. The conversation is silent.
 
 **Automatic events** starts on. Switch it off to direct actions yourself. Walkers finish any action already underway and continue to avoid one another. Regenerating the crowd preserves this setting.
 
 ## How it works
 
 Each walker gets a repeatable seed and a blend of two gait profiles, following the approach from the reef generator in `clouds/reef`. Interpolated noise varies cadence, step length, arm swing and glances. It acts on future steps and pose parameters. A planted foot retains its world-space anchor.
+
+The companions share a route clock and take independent steps on parallel paths. The person on the outside of a turn covers a longer arc. Their dialogue drives jaw movement, glances and wrist targets. They stay together during automatic events, so individual gait edits and solo scenarios apply to the other 18 walkers.
 
 Build, limb lengths, patience, attention and agility vary independently of the gait preset. Build influences preferred speed, stance width, pelvic shift and time spent on both feet. Some walkers favor one leg independently of their build. Attention affects how frequently someone checks their surroundings. Patience influences passing distance and the likelihood of checking a phone.
 
