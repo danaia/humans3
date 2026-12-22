@@ -24,6 +24,10 @@ export function noise(x: number, channel: number) {
 }
 export const drift = (x: number, id: number) => 0.74 * noise(x, id) + 0.26 * noise(2 * x, id + 371)
 
+// Skull landmarks in metres relative to the axis through the ears.
+export const crown = 0.124
+export const chin = -0.097
+
 export const styles = ['Elegant', 'Relaxed', 'Purposeful', 'Reserved', 'Brisk', 'Leisurely']
 // Steps/min, step/leg, base width, hip shift, hip turn, arm swing, elbow flex,
 // trunk pitch, heel lift, rise, relative double support duration.
@@ -100,7 +104,15 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   const foot = scale * vary(0.96, 1.05)
   const size = vary(0.97, 1.06) + mass * 0.33
   const hip = scale * vary(0.092, 0.103) * (feminine ? 1.04 : 1) * (1 + mass * 0.13)
-  const trunk = height - legs - 0.079 * foot - 0.289 * scale
+  // Vertex to chin is 221 mm on the unscaled skull. Adult head size
+  // changes less than stature. Budget the remaining height for the neck
+  // and trunk, so a taller collar never changes the person's proportions.
+  const headHeight = mix(feminine ? 0.219 : 0.232, height / 7.5, 0.6) + 0.003 * noise(1, seed + 810)
+  const headScale = headHeight / (crown - chin)
+  const neckRadius = (feminine ? 0.049 : 0.056) * (1 + mass * 0.105 + athletic * 0.073) * Math.sqrt(scale)
+  const crownToShoulder = 0.314 * scale + 0.004 * noise(2, seed + 810) - 0.005 * mass
+  const earRise = crownToShoulder - crown * headScale
+  const trunk = height - legs - 0.079 * foot - crownToShoulder
   const shoulder = scale * vary(0.178, 0.193) * (feminine ? 0.94 : 1.1) * (1 + 0.12 * mass + 0.13 * athletic)
   const arm = height * vary(0.17, 0.186)
   const forearm = height * vary(0.141, 0.153)
@@ -110,11 +122,15 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   // Shared by the pattern, the pocket opening and the arm clearance solve.
   const jacket = [0, 3, 5, 6, 8, 10, 12, 16].includes(outfit)
   const tucked = [0, 2, 4, 7].includes(face)
-  const socket = shoulder * (feminine ? 0.965 : 0.91)
+  // The joint sits medial to the deltoid. Avoid counting muscle volume
+  // twice when the outer shoulder and the thickness of the sleeve increase.
+  const socket =
+    mix((feminine ? 0.153 : 0.172) * scale, shoulder * (feminine ? 0.96 : 0.91), 0.48) - 0.005 * mass * scale
+  const shoulderSet = (-0.011 + 0.004 * noise(3, seed + 810)) * scale
   const seat = (hip + 0.095 * scale) * (0.69 + 0.31 * size)
   const waist = (feminine ? 0.137 : 0.159) * scale * size
   const depth = scale * (0.66 + 0.34 * size)
-  const sleeve = scale * (0.57 + 0.43 * size + 0.095 * athletic) * (feminine ? 0.93 : 1.02)
+  const sleeve = scale * (0.67 + 0.33 * size + 0.063 * athletic) * (feminine ? 0.93 : 1.02)
   return {
     ...character,
     seed,
@@ -134,6 +150,13 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     hip,
     shoulder,
     socket,
+    shoulderSet,
+    neckRadius,
+    neckRise: 0.048 * scale,
+    neckSet: -0.012 * scale,
+    headSet: 0.024 * scale,
+    headScale,
+    earRise,
     midriff: Math.max(waist * (jacket ? 1.09 : 1.01), socket * 0.81),
     seat,
     waist,

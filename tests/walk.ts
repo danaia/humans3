@@ -1,4 +1,4 @@
-import { cast } from '../src/identity'
+import { cast, chin, crown } from '../src/identity'
 import { Motion } from '../src/motion'
 import { Walker, pose, heel, ball, toe, sole } from '../src/walk'
 import { Vector3 as V } from 'three'
@@ -15,6 +15,12 @@ let count = 0,
   frames = 0
 for (let seed = 1; seed <= 13; seed++) {
   const crowd = cast(seed).map((p, i) => new Walker(p, i))
+  for (const { p } of crowd) {
+    const stature = sole * p.foot + p.legs + p.trunk + p.earRise + crown * p.headScale
+    const heads = stature / ((crown - chin) * p.headScale)
+    if (Math.abs(stature - p.height) > 1e-6 || heads < 7.1 || heads > 8.1)
+      throw Error('Head or torso out of proportion')
+  }
   const poses = crowd.map(pose)
   const velocities = crowd.map(() => [new V(), new V()])
   count += crowd.length
@@ -27,6 +33,8 @@ for (let seed = 1; seed <= 13; seed++) {
         f = p.foot
       poses[w.id] = a
       frames++
+      const neckLength = Math.hypot(p.earRise - p.neckRise, p.headSet - p.neckSet)
+      if (Math.abs(a.neck.distanceTo(a.head) - neckLength) > 0.01) throw Error('Excessive neck stretch')
       for (const o of crowd) if (o !== w) near = Math.min(near, a.pos.distanceTo(o.center.pos))
       for (let i = 0; i < 2; i++) {
         const { foot, hip, knee, shoulder, elbow, wrist } = a.limbs[i]
@@ -34,6 +42,7 @@ for (let seed = 1; seed <= 13; seed++) {
         const lengths = [
           hip.distanceTo(knee) - p.thigh,
           knee.distanceTo(foot.ankle) - p.shin,
+          shoulder.distanceTo(a.chest) - Math.hypot(p.socket, 0.014, p.shoulderSet),
           elbow.distanceTo(shoulder) - p.arm,
           wrist.distanceTo(elbow) - p.forearm,
         ]

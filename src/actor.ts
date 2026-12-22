@@ -26,7 +26,7 @@ function skeleton() {
         for (const p of [points[i - 1], points[i]]) coords.setXYZ(index++, p.x, p.y, p.z)
       }
     }
-    chain(a.pelvis, a.spine, a.chest, a.head)
+    chain(a.pelvis, a.spine, a.chest, a.neck, a.head)
     for (const l of a.limbs) {
       chain(a.pelvis, l.hip, l.knee, l.foot.ankle, l.foot.joint)
       chain(a.chest, l.shoulder, l.elbow, l.wrist)

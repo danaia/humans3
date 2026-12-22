@@ -86,6 +86,7 @@ function footPose(w: Walker, side: number, motion: Sample) {
 function swingClearance(
   p: Person,
   shoulder: V,
+  back: V,
   hip: V,
   knee: V,
   pitch: number,
@@ -103,7 +104,10 @@ function swingClearance(
     const ribs = mix(p.midriff, p.socket - 0.026 * sleeve, smooth(0.19 * k, p.trunk - 0.143 * sleeve, y))
     const seat = mix(p.seat, ribs, smooth(0, 0.19 * k, y))
     const hem = p.tucked ? 0 : 0.025 * k * smooth(0, 0.055 * k, y) * smooth(0.19 * k, 0.08 * k, y)
-    const torso = seat + hem + pad - 0.46 * (seat + pad) * (z / (0.155 * p.depth + pad)) ** 2
+    const lumbar = smooth(0, 0.18 * k, y)
+    const front = z - lumbar * back.z
+    const torso =
+      lumbar * back.x + seat + hem + pad - 0.46 * (seat + pad) * (front / (0.155 * p.depth + pad)) ** 2
     const t = clamp((hip.y - y) / Math.max(0.2, hip.y - knee.y))
     const dz = z - mix(hip.z, knee.z, t)
     const radius = mix(0.106, 0.089, t) * cloth + pad
@@ -111,7 +115,7 @@ function swingClearance(
     return mix(torso, thigh, smooth(0.016 * k, -0.098 * k, y))
   }
   const outer = (x: number, at: number) => smoothMax(x, at, 0.046 * k)
-  const elbow = outer(shoulder.x + arm * sin(flare), room(elbowY, elbowZ, 0.055 * sleeve))
+  const elbow = outer(shoulder.x + arm * sin(flare), room(elbowY, elbowZ, (p.jacket ? 0.06 : 0.055) * sleeve))
   const y = elbowY - forearm * cos(forePitch) * cos(foreSide)
   const z = elbowZ - forearm * sin(forePitch) * cos(foreSide)
   const wrist = elbow + forearm * sin(foreSide)
@@ -227,8 +231,8 @@ export function pose(w: Walker) {
     p.favor * 0.3 * drive +
     0.48 * balance
   let pitch =
-    p.lean * (0.6 + 0.4 * drive) +
-    0.052 * (tempo - 1) * drive +
+    p.lean * (0.26 + 0.35 * drive) +
+    0.033 * (tempo - 1) * drive +
     0.021 * slow(12, 0.4) +
     motion.lean * drive +
     0.035 * brake
@@ -242,14 +246,21 @@ export function pose(w: Walker) {
     0.062 * rest * slow(43, 0.48) +
     g.reading * (g.check?.[4] ?? 0) * 0.64
   const chestQ = rot(yaw + twist + 0.024 * slow(13) + 0.35 * pivot, pitch, motion.chestRoll * drive)
+  // The lower back curves slightly forward, then the rib cage settles
+  // back above the hips. Release that counter-curve during a full bend.
+  const lumbar = p.scale * 0.012 * (1 - bend)
   const spine = pelvis
     .clone()
-    .add(new V(0, p.trunk * 0.34, 0).applyQuaternion(rot(yaw, pitch * (0.58 + 0.34 * bend), sway * 0.55)))
-  const chest = spine.clone().add(new V(0, p.trunk * 0.66 + breath, 0).applyQuaternion(rot(yaw, pitch, sway)))
+    .add(
+      new V(0, p.trunk * 0.34, lumbar).applyQuaternion(rot(yaw, pitch * (0.58 + 0.34 * bend), sway * 0.55)),
+    )
+  const chest = spine
+    .clone()
+    .add(new V(0, p.trunk * 0.66 + breath, -lumbar).applyQuaternion(rot(yaw, pitch, sway)))
   // Make up for different arm lengths by sinking farther into the knees.
   // Both prints stay fixed while the hand closes on the ground target.
   if (take) {
-    const shoulder = new V(-p.socket, -0.014, 0.009).applyQuaternion(chestQ).add(chest)
+    const shoulder = new V(-p.socket, -0.014, p.shoulderSet).applyQuaternion(chestQ).add(chest)
     const target = pickupWrist.clone().multiplyScalar(p.scale).applyQuaternion(facing).add(pos)
     const offset = shoulder.sub(target)
     const maxY = Math.sqrt(Math.max(0, (p.arm + p.forearm - 0.025) ** 2 - offset.x ** 2 - offset.z ** 2))
@@ -277,13 +288,12 @@ export function pose(w: Walker) {
       bend * (0.53 + pitch * 0.6),
     sway * 0.28 + 0.027 * slow(18, 0.43),
   )
-  const head = chest
-    .clone()
-    .add(
-      new V(0, 0.149 * p.scale, 0.035 * p.scale).applyQuaternion(
-        rot(yaw, pitch * (0.57 + 0.37 * bend), sway * 0.3),
-      ),
-    )
+  // The base of the neck follows the upper back. The upper cervical
+  // segment shares the turn with the head, keeping the gaze independent
+  // of the chest and carrying the chin forward when looking down.
+  const neck = new V(0, p.neckRise, p.neckSet).applyQuaternion(chestQ).add(chest)
+  const neckQ = chestQ.clone().slerp(headQ, 0.43)
+  const head = new V(0, p.earRise - p.neckRise, p.headSet - p.neckSet).applyQuaternion(neckQ).add(neck)
   head.y -= 0.18 * rise
   const localQ = facing.clone().invert()
   const local = (point: V, side: number) => {
@@ -309,13 +319,14 @@ export function pose(w: Walker) {
     const lift = smooth(0.26, 0.87, tone)
     const trail = sin(wave - 0.43 - p.lag) * s * drive
     const free = (1 - bend) * (1 - strap) * (s < 0 ? 1 - g.reading : 1)
-    const shoulder = new V(
-      s * p.socket,
-      -0.014 + free * p.scale * (0.005 * lift - 0.003 * trail + 0.003 * tuck),
-      0.009 + free * p.scale * (0.009 * tuck - 0.006 * armPhase),
-    )
-      .applyQuaternion(chestQ)
-      .add(chest)
+    // Elevation and protraction pivot at the sternum. The sleeve and
+    // shoulder socket share the rotation, leaving the collar in place.
+    const holding = s < 0 ? g.reading : strap
+    const shrug = free * (0.005 * lift - 0.003 * trail + 0.003 * tuck) + 0.005 * holding
+    const protract = free * (0.008 * tuck - 0.009 * armPhase) + 0.012 * holding
+    const lever = (s * p.scale) / p.socket
+    const clavicleQ = chestQ.clone().multiply(rot(-lever * protract, 0, lever * shrug))
+    const shoulder = new V(s * p.socket, -0.014, p.shoulderSet).applyQuaternion(clavicleQ).add(chest)
     const amplitude = (1 - 0.65 * tuck) * (p.swing / 0.29) * energy * (1 + s * p.asym + 0.11 * slow(19 + i))
     const origin = local(shoulder, s)
     // In a squeeze, guide the elbow back along the ribs. Compensate for
@@ -339,6 +350,7 @@ export function pose(w: Walker) {
     const angles = swingClearance(
       p,
       origin,
+      local(spine, s),
       local(hip, s),
       local(knee, s),
       armPitch,
@@ -398,6 +410,7 @@ export function pose(w: Walker) {
       knee,
       foot,
       shoulder,
+      clavicleQ,
       elbow,
       wrist,
       upperQ,
@@ -419,6 +432,6 @@ export function pose(w: Walker) {
       rot(0.041 * sin(swing) * energy, 0.014 * cos(2 * swing) * drive, 0.025 * cos(swing) * drive),
     )
   }
-  return { phone, pos, yaw, pelvis, pelvisQ, hemQ, spine, chest, chestQ, head, headQ, limbs }
+  return { phone, pos, yaw, pelvis, pelvisQ, hemQ, spine, chest, chestQ, neck, neckQ, head, headQ, limbs }
 }
 export type Pose = ReturnType<typeof pose>

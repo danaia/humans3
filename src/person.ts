@@ -3,7 +3,7 @@ import { mix, smooth, type Person } from './identity'
 import { twoLink } from './actions'
 import { pocketSeam } from './phone'
 import { garment, sleeve } from './garment'
-import { buildHead, type Atlas } from './head'
+import { buildHead, buildNeck, type Atlas } from './head'
 import { ball, pi, rot, sides, sole, type Pose } from './walk'
 import { curve, Skin, tint, v } from './skin'
 
@@ -155,12 +155,12 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
   }
 }
 
-function arm(s: Skin, p: Person, side: number, skin: T.Color, top: number) {
+function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) {
   const { socket: shoulder, arm, forearm, scale: k } = p
   const upper = s.joint(v(side * shoulder, p.trunk, 0))
   const lower = s.joint(v(side * shoulder, p.trunk - arm, 0))
   const hand = s.joint(v(side * shoulder, p.trunk - arm - forearm, 0))
-  sleeve(s, p, side, top, upper, lower, skin)
+  sleeve(s, p, side, clavicle, upper, lower, skin)
   const h = k * (p.feminine ? 0.93 : 1.04)
   const palm = v(side * shoulder, p.trunk - arm - forearm, 0)
   s.ellipsoid(
@@ -193,7 +193,8 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, top: number) {
   s.bar(thumbBase, v(0, 0, 0), v(0, -thumb.first, 0), 0.013 * h, skin)
   s.bar(tip, v(0, 0, 0), thumb.end, 0.0105 * h, skin)
   return (pose: Pose, i: number) => {
-    const { shoulder, elbow, wrist, upperQ, foreQ, handQ } = pose.limbs[i]
+    const { shoulder, clavicleQ, elbow, wrist, upperQ, foreQ, handQ } = pose.limbs[i]
+    s.set(clavicle, pose.chest, clavicleQ)
     s.set(upper, shoulder, upperQ)
     s.set(lower, elbow, foreQ)
     s.set(hand, wrist, handQ)
@@ -296,13 +297,16 @@ export function makePerson(p: Person, atlas: Atlas) {
   const base = s.joint(),
     spine = s.joint(v(0, p.trunk * 0.34, 0)),
     top = s.joint(v(0, p.trunk, 0)),
-    head = s.joint()
+    neck = s.joint(v(0, p.trunk + p.neckRise, p.neckSet)),
+    head = s.joint(v(0, p.trunk + p.earRise, p.headSet))
+  const clavicles = sides.map(() => s.joint(v(0, p.trunk, 0)))
   const hem = s.joint()
   waistband(s, p, base)
-  garment(s, p, hem, spine, top, skin)
+  garment(s, p, hem, spine, top, clavicles)
+  buildNeck(s, top, neck, head, p, skin)
   buildHead(s, head, p, atlas, skin)
   const legs = sides.map((side) => leg(s, p, side, base))
-  const arms = sides.map((side) => arm(s, p, side, skin, top))
+  const arms = sides.map((side, i) => arm(s, p, side, skin, clavicles[i]))
   const mesh = s.mesh()
   return {
     mesh,
@@ -311,6 +315,7 @@ export function makePerson(p: Person, atlas: Atlas) {
       s.set(hem, a.pelvis, a.hemQ)
       s.set(spine, a.spine, a.pelvisQ.clone().slerp(a.chestQ, 0.52))
       s.set(top, a.chest, a.chestQ)
+      s.set(neck, a.neck, a.neckQ)
       s.set(head, a.head, a.headQ)
       legs.forEach((update, i) => update(a, i))
       arms.forEach((update, i) => update(a, i))

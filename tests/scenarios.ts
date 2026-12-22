@@ -1,5 +1,5 @@
 import { Line3, Vector3 as V } from 'three'
-import { cast } from '../src/identity'
+import { cast, chin } from '../src/identity'
 import { Walker, closePass, population, walkAround, handStyles } from '../src/crowd'
 import { pocketSeam, phoneHeight } from '../src/phone'
 import { pose } from '../src/walk'
@@ -23,13 +23,27 @@ for (const w of resting) {
 
 let handGap = Infinity
 for (const w of makeCrowd(1)) {
+  w.automatic = false
   w.setHands('Free swing', true)
   const { scale, size, fit } = w.p
   for (let n = 0; n < 120; n++) {
     w.tick(1 / 60, [])
     // Sample both sides from open street through a tight squeeze.
     w.armTuck.fill((n % 3) * 0.5)
-    for (const l of pose(w).limbs) {
+    // Check posture in the walker's direction of travel, averaging out
+    // opposite shoulder swings. Deliberate bends have their own tests below.
+    const frame = pose(w)
+    const shoulders = frame.limbs[0].shoulder.clone().lerp(frame.limbs[1].shoulder, 0.5)
+    const forward = new V(Math.sin(frame.yaw), 0, Math.cos(frame.yaw))
+    const lean = shoulders.clone().sub(frame.pelvis).dot(forward) / scale
+    const ear = frame.head.clone().sub(shoulders).dot(forward) / scale
+    const jaw = new V(0, chin, 0.051)
+      .multiplyScalar(w.p.headScale)
+      .applyQuaternion(frame.headQ)
+      .add(frame.head)
+    if (lean < -0.04 || lean > 0.065 || ear < 0 || ear > 0.075 || jaw.y < shoulders.y + 0.055 * scale)
+      throw Error('Unbalanced walking posture')
+    for (const l of frame.limbs) {
       const thigh = new Line3(l.hip, l.knee)
       for (const reach of [0, 0.078, 0.144]) {
         const point = new V(0, -reach * scale, 0).applyQuaternion(l.handQ).add(l.wrist)

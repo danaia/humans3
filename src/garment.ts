@@ -20,7 +20,7 @@ export function sleeve(
   s: Skin,
   p: Person,
   side: number,
-  top: number,
+  clavicle: number,
   upper: number,
   lower: number,
   skin: Tone,
@@ -69,10 +69,12 @@ export function sleeve(
       // The shoulder ridge rides the clavicle while the cuff follows the elbow.
       const b = 1 - t
       const span = p.socket + w * out - edge.x
-      const path = 1 - b ** 3
+      const path = 1 - b ** 2.35
       const x = side * (edge.x + span * path)
       const y = mix(edge.y, -cut, t * t * (1.5 - 0.5 * t)) - 0.014 * size * t * b * out
-      const z = mix(Math.sign(f) * edge.z, depth * f, smooth(0, 1, t)) + 0.009 * size * f * sin(pi * t)
+      const z =
+        mix(Math.sign(f) * edge.z + p.shoulderSet, depth * f, smooth(0, 1, t)) +
+        0.007 * size * f * sin(pi * t)
       const follow = smooth(0, 1, t) * (1 - 0.48 * Math.max(0, out) * b)
       const seam = i === rows + cap ? 0.84 : 1
       return {
@@ -80,7 +82,7 @@ export function sleeve(
         y,
         z,
         c: tint(shirt, seam * (1 - 0.2 * smooth(0.05, -1, out) * b)),
-        bind: [top, upper, follow],
+        bind: [clavicle, upper, follow],
       }
     }
     const hem = Math.min(0.019 * size, (cuff - cut) * 0.48)
@@ -102,8 +104,10 @@ export function sleeve(
   })
 }
 
-export function garment(s: Skin, p: Person, hem: number, spine: number, top: number, skin: Tone) {
+export function garment(s: Skin, p: Person, hem: number, spine: number, top: number, clavicles: number[]) {
   const { shirt, scale: k, trunk, waist, seat, jacket, tucked, depth: d } = p
+  const neckline = (front: number) =>
+    k * (0.066 - (p.feminine ? 0.048 : 0.039) * front ** 1.65 - 0.003 * front)
   const inner = p.face === 5 ? '#383337' : '#f4ead7'
   const underarm = armhole(p, 0)
   const pit = trunk + underarm.y
@@ -132,7 +136,7 @@ export function garment(s: Skin, p: Person, hem: number, spine: number, top: num
     const t = sin((h * pi) / 2)
     const x0 = i <= body ? width * sin(a) : edge.x * mix(sin(a), u, smooth(0, 0.61, h))
     const outside = abs(u)
-    const rise = mix(0.059 * k, 0.027 * p.sleeve, smooth(0.05 * k, p.socket - 0.009 * p.sleeve, abs(x0)))
+    const rise = mix(0.069 * k, 0.027 * p.sleeve, smooth(0.029 * k, p.socket - 0.009 * p.sleeve, abs(x0)))
     const y0 = i <= body ? level : mix(pit + (trunk + rise - pit) * t, trunk + edge.y, outside ** 5)
     const gather = smooth(0.21 * k, end, y0)
     const front = f > 0
@@ -151,12 +155,27 @@ export function garment(s: Skin, p: Person, hem: number, spine: number, top: num
         (0.003 + 0.027 * gather) * sin(92 * y0 + 4.6 * sin(2 * a + p.phase) + f)) *
       p.fit
     const x = x0 * (1 + wrinkle)
-    const y = y0 + 0.006 * gather * sin(4 * a + p.phase + f * cos(a))
-    const z = f * radius * (1 + wrinkle)
+    // Drop the neckline to the sternal notch in front. Leave space for
+    // the upper trapezius behind it and sweep the seams back to the sockets.
+    let y = y0 + 0.006 * gather * sin(4 * a + p.phase + f * cos(a))
+    const set = p.shoulderSet * smooth(0.2 * k, pit, level) * (0.5 + 0.5 * outside ** 2)
+    const collarbone = Math.exp(-(((y0 - trunk + 0.016 * k - 0.16 * abs(x)) / (0.022 * k)) ** 2))
+    const relief = (front ? 0.005 * collarbone : 0.008 * bust) * k * sin(2 * a) ** 2
+    const z = f * (radius * (1 + wrinkle) + relief) + set
+    if (h > 0) {
+      const distance = Math.hypot(x, z + 0.006 * k)
+      const facing = Math.max(0, z + 0.006 * k) / Math.max(distance, 0.0001)
+      const dr = distance - p.neckRadius * (1.04 + 0.26 * facing)
+      const target = trunk + neckline(facing) - 0.011 * k - Math.max(0, dr - 0.01 * k) * 0.74
+      y = mix(y, target, smooth(0.048 * k, 0.017 * k, dr) * smooth(0.18, 0.74, t) * (1 - outside ** 8))
+    }
     const c = tint(shirt, (1 + 2.6 * wrinkle) * (i < 2 ? 0.87 : 1) * (outside === 1 ? 0.84 : 1))
     const mid = trunk * 0.34
     if (y0 < mid) return { x, y, z, c, bind: [hem, spine, smooth(end, mid, y0)] }
-    return { x, y: y - mid, z, c, bind: [spine, top, smooth(mid, pit, y0)] }
+    const upper = pit - 0.042 * k
+    if (y0 < upper) return { x, y: y - mid, z, c, bind: [spine, top, smooth(mid, upper, y0)] }
+    const sleeveWeight = smooth(upper, pit, y0) * smooth(0.35, 1, outside)
+    return { x, y: y - trunk, z, c, bind: [top, clavicles[u < 0 ? 0 : 1], sleeveWeight] }
   }
   // Keep the edges of an open jacket on dedicated columns. The folded
   // placket and the inset shirt deform with exactly the same weights.
@@ -259,25 +278,19 @@ export function garment(s: Skin, p: Person, hem: number, spine: number, top: num
       s.panel(8, 58, (j, i) => strap(j, i + rows - 29))
     }
   }
-  // Ribbing sits on the sloping neckline.
-  s.loft(
-    top,
-    [
-      [0.012, 0.052, 0.06],
-      [0.061, 0.055, 0.056, 0.009],
-      [0.137, 0.053, 0.054, 0.021],
-      [0.161, 0.05, 0.045, 0.021],
-    ],
-    tint(skin, 0.86),
-  )
-  s.surface(40, 3, (a, i) => {
+  // Ribbed binding cups the sloping base of the neck. Its inner edge
+  // is sized to the neck and its outer lip rolls onto the shirt.
+  s.surface(64, 5, (a, i) => {
     const front = Math.max(0, cos(a))
-    const r = [0.079, 0.08, 0.074, 0.053][i] * k
+    const rim = neckline(front)
+    const rx = p.neckRadius * (1.04 + 0.14 * front)
+    const rz = p.neckRadius * (1.14 + 0.16 * front)
+    const edge = [0.018, 0.014, 0.012, 0.009, 0.004, -0.009][i] * k
     return {
-      x: r * sin(a),
-      y: k * ([0.014, 0.043, 0.061, 0.061][i] - 0.024 * front ** 2),
-      z: r * cos(a) + 0.004,
-      c: tint(jacket ? inner : shirt, i === 3 ? 0.59 : 0.83),
+      x: (rx + edge) * sin(a),
+      y: rim + k * [-0.036, -0.015, -0.01, -0.002, 0, -0.008][i],
+      z: (rz + edge) * cos(a) - 0.006 * k,
+      c: tint(jacket ? inner : shirt, [0.92, 0.83, 0.91, 0.98, 0.82, 0.42][i]),
       bind: top,
     }
   })
