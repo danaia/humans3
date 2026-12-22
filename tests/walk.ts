@@ -65,7 +65,18 @@ const kneeAcceleration99 = accelerations[Math.floor(0.99 * accelerations.length)
 console.log({ count, frames, slip, minY, lengthError, peak, worst, near, kneeAcceleration99 })
 if (slip > 0.005 || minY < -0.0001 || lengthError > 1e-5) throw Error('Invalid walk')
 if (near < 0.5 || peak > 6.5) throw Error('Crowd separation or joint continuity regression')
-if (kneeAcceleration99 > 55) throw Error('Abrupt knee acceleration')
+if (kneeAcceleration99 > 38) throw Error('Abrupt knee acceleration')
+
+// The default cast spans all six takes. Check their phase alignment so a
+// new take with reversed feet or fixed arms cannot silently enter the blend.
+for (const person of cast(1)) {
+  const cycle = new Motion(person)
+  const left = cycle.sample(0)
+  const right = cycle.sample(Math.PI)
+  if (left.LeftPitch >= 0 || right.RightPitch >= 0) throw Error('Missing heel strike')
+  if (left.LeftUpper <= right.LeftUpper || right.RightUpper <= left.RightUpper)
+    throw Error('Missing opposite arm swing')
+}
 
 // Switching pace mid-step should leave the current support point untouched.
 const walker = new Walker(cast(1)[0], 0)

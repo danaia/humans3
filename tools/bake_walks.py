@@ -9,10 +9,10 @@ from scipy.signal import detrend, find_peaks
 TAKES = [
     (1.40, 21),  # Elegant
     (1.15, 22),  # Relaxed
-    (1.53, 23),  # Purposeful
-    (1.10, 24),  # Reserved
-    (1.63, 25),  # Brisk
-    (0.98, 26),  # Leisurely
+    (1.48, 41),  # Purposeful
+    (1.23, 33),  # Reserved
+    (1.59, 42),  # Brisk
+    (1.00, 34),  # Leisurely
 ]
 
 
@@ -79,7 +79,9 @@ def bake(motion, names):
         for part, start, end in (("Upper", "Arm", "ForeArm"), ("Fore", "ForeArm", "Hand")):
             x, y, z = (joint(end) - joint(start)).T
             fit(name + part, np.arctan2(-z, -y), 4)
-            fit(name + part + "Side", np.arctan2(x, np.hypot(y, z)), 3)
+            # Preserve the sideways sweep. The neutral elbow spacing belongs
+            # to the generated body, which has different shoulder proportions.
+            fit(name + part + "Side", np.arctan2(x, np.hypot(y, z)), center=True)
 
         ankle = joint("Foot")
         thigh = joint("Shin") - joint("Leg")

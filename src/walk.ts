@@ -285,8 +285,8 @@ function footPose(w: Walker, side: number, motion: Sample) {
   const landing = (1 - smooth(0.05, 0.24, age) + smooth(1.56, 1.77, age)) * b.move
   const pitch =
     p.lift *
-    (0.79 * (0.56 + 0.44 * stride) * Math.max(0, angle) * roll + 0.76 * stride * Math.min(0, angle) * landing)
-  const toePitch = pitch > 0 ? pitch * smooth(0, 0.55, u) : pitch
+    (0.85 * (0.56 + 0.44 * stride) * Math.max(0, angle) * roll + 0.76 * stride * Math.min(0, angle) * landing)
+  const toePitch = pitch > 0 ? pitch * smooth(0, 0.56, u) : pitch
   const yaw = a.angle + delta(a.angle, b.angle) * smooth(0, 1, u)
   const pivot = pitch < 0 ? heel : ball
   const lever = u ? mix(ball, heel, smooth(0.48, 0.85, u)) : pivot
@@ -364,7 +364,7 @@ export function pose(w: Walker) {
     const bend = 2 * p.thigh * p.shin * (1 - cos(foot.flex))
     const lengthSq = (p.legs * 0.996) ** 2 - foot.free * bend
     const maxHeight = Math.sqrt(Math.max(0, lengthSq - offset.x ** 2 - offset.z ** 2)) - offset.y
-    const correction = smoothMax(0, y - maxHeight, 0.038)
+    const correction = smoothMax(0, y - maxHeight, 0.034)
     const lift = foot.free * correction
     foot.ankle.y += lift
     foot.joint.y += lift
@@ -411,13 +411,13 @@ export function pose(w: Walker) {
     const armPitch = holding
       ? 0.24 + 0.026 * armPhase
       : 0.14 + (arm - 0.14) * amplitude + 0.025 * slow(21 + i)
-    const flare = mix(s * 0.13, motion[`${side}UpperSide`], drive * 0.72) + s * p.bend + 0.016 * slow(27 + i)
+    const flare = s * (0.13 + p.bend) + motion[`${side}UpperSide`] * drive * 0.72 + 0.016 * slow(27 + i)
     const upperQ = rot(yaw + (holding ? twist : 0), armPitch, holding ? s * 0.039 : flare)
     const elbow = shoulder.clone().add(new V(0, -p.arm, 0).applyQuaternion(upperQ))
     const flex = holding
       ? 2.49
       : mix(p.flex, (arm - fore) * 0.8 + (p.flex - 0.19) * 0.55, drive) + 0.044 * slow(23 + i)
-    const foreSide = mix(-s * 0.055, motion[`${side}ForeSide`], drive * 0.68)
+    const foreSide = -s * 0.045 + motion[`${side}ForeSide`] * drive * 0.68
     const foreQ = rot(
       yaw + (holding ? twist - s * 0.29 : 0),
       armPitch - flex,
