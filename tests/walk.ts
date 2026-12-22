@@ -1,0 +1,93 @@
+import { cast } from '../src/identity'
+import { Motion } from '../src/motion'
+import { Walker, pose, heel, ball, toe, sole } from '../src/walk'
+import { Vector3 as V } from 'three'
+
+const dt = 1 / 120
+const accelerations: number[] = []
+let slip = 0,
+  lengthError = 0,
+  minY = 0,
+  peak = 0,
+  near = 10,
+  worst = ''
+let count = 0,
+  frames = 0
+for (let seed = 1; seed <= 13; seed++) {
+  const crowd = cast(seed).map((p, i) => new Walker(p, i))
+  const poses = crowd.map(pose)
+  const velocities = crowd.map(() => [new V(), new V()])
+  count += crowd.length
+  for (let n = 0; n < dt ** -1 * (seed === 1 ? 90 : 21); n++) {
+    for (const w of crowd) w.tick(dt, crowd)
+    for (const w of crowd) {
+      const a = pose(w),
+        b = poses[w.id],
+        p = w.p,
+        f = p.foot
+      poses[w.id] = a
+      frames++
+      for (const o of crowd) if (o !== w) near = Math.min(near, a.pos.distanceTo(o.center.pos))
+      for (let i = 0; i < 2; i++) {
+        const { foot, hip, knee, shoulder, elbow, wrist } = a.limbs[i]
+        const last = b.limbs[i]
+        const lengths = [
+          hip.distanceTo(knee) - p.thigh,
+          knee.distanceTo(foot.ankle) - p.shin,
+          elbow.distanceTo(shoulder) - p.arm,
+          wrist.distanceTo(elbow) - p.forearm,
+        ]
+        lengthError = Math.max(lengthError, ...lengths.map(Math.abs))
+        const velocity = knee.clone().sub(last.knee).divideScalar(dt)
+        const previous = velocities[w.id][i]
+        if (n > 0) accelerations.push(velocity.distanceTo(previous) / dt)
+        previous.copy(velocity)
+        const jointSpeed = velocity.length()
+        if (jointSpeed > peak) {
+          peak = jointSpeed
+          worst = [seed, w.id, w.count, w.phase, i].join(',')
+        }
+        const point = (z: number) => new V(0, -sole * f, z * f).applyQuaternion(foot.q).add(foot.ankle)
+        const tip = new V(0, 0, (toe - ball) * f).applyQuaternion(foot.toeQ).add(foot.joint)
+        minY = Math.min(minY, point(heel).y, foot.joint.y, tip.y)
+        if (foot.planted && last.foot.planted && last.foot.pivot === foot.pivot) {
+          slip = Math.max(slip, point(foot.pivot).distanceTo(last.foot.contact))
+        }
+        if (!Number.isFinite(a.head.length() + wrist.length() + knee.length() + tip.length()))
+          throw Error('Non-finite pose')
+      }
+    }
+  }
+}
+// A speed limit alone misses sudden direction changes as the leg straightens.
+accelerations.sort((a, b) => a - b)
+const kneeAcceleration99 = accelerations[Math.floor(0.99 * accelerations.length)]
+console.log({ count, frames, slip, minY, lengthError, peak, worst, near, kneeAcceleration99 })
+if (slip > 0.005 || minY < -0.0001 || lengthError > 1e-5) throw Error('Invalid walk')
+if (near < 0.5 || peak > 6.5) throw Error('Crowd separation or joint continuity regression')
+if (kneeAcceleration99 > 55) throw Error('Abrupt knee acceleration')
+
+// Switching pace mid-step should leave the current support point untouched.
+const walker = new Walker(cast(1)[0], 0)
+const from = walker.now.print.clone()
+const original = walker.motion.sample(0)
+walker.setGait(4)
+if (walker.motion.sample(0).LeftKnee !== original.LeftKnee) throw Error('Instantaneous style change')
+walker.adjust('cadence', 140)
+walker.adjust('step', 0.79)
+for (let n = 0; n < 8; n++) walker.tick(dt, [])
+if (!walker.now.print.equals(from)) throw Error('Retargeted a planted foot')
+for (let n = 0; n < 750; n++) walker.tick(dt, [])
+if (Math.abs(walker.p.cadence - 140) > 0.001 || Math.abs(walker.p.step - 0.79) > 0.001)
+  throw Error('Gait controls did not converge')
+const brisk = new Motion(walker.target).sample(2 * Math.PI)
+if (
+  Math.abs(walker.motion.sample(0).LeftKnee - brisk.LeftKnee) > 1e-5 ||
+  Math.abs(original.LeftKnee - brisk.LeftKnee) < 1e-5
+)
+  throw Error('Motion blend did not converge')
+if (
+  JSON.stringify(cast(1)) !== JSON.stringify(cast(1)) ||
+  JSON.stringify(cast(1)) === JSON.stringify(cast(2))
+)
+  throw Error('Seed regression')

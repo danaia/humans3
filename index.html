@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Stride — Procedural Motion</title>
+    <link rel="icon" href="/stride.svg" />
+  </head>
+  <body>
+    <main>
+      <canvas
+        id="view"
+        aria-label="Three-dimensional street with eight walkers. Press a number from 1 to 8 to follow a person."
+      ></canvas>
+      <header>
+        <h1><img src="/stride.svg" alt="" />Stride</h1>
+        <span>Procedural motion</span>
+      </header>
+      <aside>
+        <button id="help" title="Controls (?)" aria-label="Controls"></button>
+        <button id="expand" title="Full screen (F)" aria-label="Full screen"></button>
+      </aside>
+      <section id="gait" aria-label="Gait settings" hidden>
+        <div class="title">
+          <h2>Walking style</h2>
+          <button id="dismiss" aria-label="Close settings"></button>
+        </div>
+        <div id="styles"></div>
+        <label for="cadence">Cadence <output id="pace"></output></label>
+        <input type="range" id="cadence" min="80" max="144" step="1" />
+        <label for="step">Step length <output id="length"></output></label>
+        <input type="range" id="step" min="42" step="1" />
+        <button id="reset">Reset gait</button>
+      </section>
+      <section id="dock" aria-label="Simulation">
+        <div id="hint"></div>
+        <div id="tracking" hidden>
+          <button id="exit" aria-label="Back to street view" title="Back to street view (Esc)"></button>
+          <button id="walker" aria-expanded="false" aria-controls="gait" title="Adjust this walk"></button>
+          <button id="prev" aria-label="Previous walker"></button>
+          <button id="next" aria-label="Next walker"></button>
+        </div>
+        <nav aria-label="Playback controls">
+          <button id="play" aria-label="Pause"></button>
+          <div class="drop">
+            <button id="speed" aria-controls="rates" aria-expanded="false" title="Playback speed">
+              <span>1×</span>
+            </button>
+            <div id="rates" class="options" hidden></div>
+          </div>
+          <i></i>
+          <button id="regenerate" title="Regenerate crowd (R)" aria-label="Regenerate crowd">
+            <span>Regenerate</span>
+          </button>
+          <button id="bones" aria-pressed="false" title="Toggle skeleton (S)" aria-label="Toggle skeleton">
+            <svg
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="1.65"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M3 8 12 6 21 8M12 6v6L6 21m6-9 6 9" fill="none" />
+              <circle r="1.6" cx="12" cy="3" />
+              <circle r="1.2" cx="3" cy="8" />
+              <circle r="1.2" cx="21" cy="8" />
+              <circle r="1.2" cx="12" cy="12" />
+              <circle r="1.2" cx="6" cy="21" />
+              <circle r="1.2" cx="18" cy="21" /></svg
+            ><span>Skeleton</span>
+          </button>
+          <i></i>
+          <div class="drop">
+            <button
+              id="camera"
+              aria-controls="views"
+              aria-expanded="false"
+              title="Camera view"
+              aria-label="Camera view"
+            >
+              <span>Street view</span>
+            </button>
+            <div id="views" class="options" hidden></div>
+          </div>
+        </nav>
+      </section>
+      <dialog>
+        <div class="title">
+          <h2>Controls</h2>
+          <button id="close" aria-label="Close"></button>
+        </div>
+        <dl>
+          <dt>Follow a person</dt>
+          <dd>Click or 1–8</dd>
+          <dt>Adjust gait</dt>
+          <dd>Click walk label</dd>
+          <dt>Change person</dt>
+          <dd>← &nbsp; →</dd>
+          <dt>Orbit</dt>
+          <dd>Drag</dd>
+          <dt>Zoom</dt>
+          <dd>Scroll or pinch</dd>
+          <dt>Street view</dt>
+          <dd>Esc</dd>
+          <dt>Play or pause</dt>
+          <dd>Space</dd>
+          <dt>Step one frame</dt>
+          <dd>.</dd>
+          <dt>Regenerate crowd</dt>
+          <dd>R</dd>
+          <dt>Toggle skeleton</dt>
+          <dd>S</dd>
+          <dt>Full screen</dt>
+          <dd>F</dd>
+        </dl>
+      </dialog>
+      <output id="status" role="status">Building walkers…</output>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

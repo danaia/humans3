@@ -1,0 +1,406 @@
+import * as T from 'three'
+import '@fontsource-variable/inter/index.css'
+import './styles.css'
+import {
+  createElement,
+  Camera,
+  CircleQuestionMark,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Maximize,
+  Minimize,
+  MousePointer2,
+  Pause,
+  Play,
+  Shuffle,
+  Check,
+  SlidersHorizontal,
+  X,
+} from 'lucide'
+import { cast, clamp, styles } from './identity'
+import { Walker, pi } from './walk'
+import { portraits } from './head'
+import { contactMap, street } from './street'
+import { actor } from './actor'
+
+const el = (id: string) => document.getElementById(id)!
+const canvas = el('view') as HTMLCanvasElement
+const dialog = document.querySelector('dialog')!
+const hint = el('hint')
+const icon = (node: Parameters<typeof createElement>[0]) => createElement(node, { 'aria-hidden': 'true' })
+el('help').append(icon(CircleQuestionMark))
+el('expand').append(icon(Maximize))
+el('close').append(icon(X))
+el('speed').append(icon(ChevronDown))
+el('camera').prepend(icon(Camera))
+el('camera').append(icon(ChevronUp))
+el('regenerate').prepend(icon(Shuffle))
+el('exit').append(icon(X))
+el('prev').append(icon(ChevronLeft))
+el('next').append(icon(ChevronRight))
+hint.append(icon(MousePointer2), 'Click a person to follow')
+
+async function start() {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFSoftShadowMap
+  const scene = new T.Scene()
+  renderer.localClippingEnabled = true
+  const propClip = street(scene)
+  const camera = new T.PerspectiveCamera(32, 1, 0.04, 60)
+  const atlas = await portraits()
+  const contact = contactMap()
+  let seed = 1,
+    follow = -1,
+    playing = true,
+    skeleton = false,
+    speed = 1
+  let walkers: Walker[] = [],
+    actors: ReturnType<typeof actor>[] = []
+  const look = new T.Vector3()
+  let angle = 0,
+    pitch = 0,
+    distance = 0,
+    heading = 0,
+    mode = 'Street view',
+    snap = true
+  let rate = 0,
+    dirty = true
+  function resize() {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
+    renderer.setSize(innerWidth, innerHeight, false)
+    camera.aspect = innerWidth / innerHeight
+    camera.updateProjectionMatrix()
+    dirty = true
+  }
+  window.addEventListener('resize', resize)
+  resize()
+  function regenerate() {
+    actors.forEach((a) => {
+      scene.remove(a.group)
+      a.dispose()
+    })
+    walkers = cast(seed++).map((p, i) => new Walker(p, i))
+    actors = walkers.map((w) => actor(w, atlas, contact))
+    actors.forEach((a) => scene.add(a.group))
+    rate = 0
+    snap = dirty = true
+    displayPerson()
+  }
+  const cadence = el('cadence') as HTMLInputElement
+  const stepLength = el('step') as HTMLInputElement
+  function showGait(open: boolean) {
+    el('gait').hidden = !open
+    el('walker').setAttribute('aria-expanded', String(open))
+  }
+  el('dismiss').append(icon(X))
+  el('dismiss').onclick = () => showGait(false)
+  el('walker').onclick = () => showGait(el('gait').hidden)
+  styles.forEach((style, index) => {
+    const button = document.createElement('button')
+    button.textContent = style
+    button.onclick = () => {
+      walkers[follow].setGait(index)
+      displayPerson()
+    }
+    el('styles').append(button)
+  })
+  el('reset').onclick = () => {
+    walkers[follow].setGait(walkers[follow].original)
+    displayPerson()
+  }
+  cadence.oninput = () => {
+    walkers[follow].adjust('cadence', cadence.valueAsNumber)
+    displayPerson()
+  }
+  stepLength.oninput = () => {
+    walkers[follow].adjust('step', stepLength.valueAsNumber / 100)
+    displayPerson()
+  }
+  function displayPerson() {
+    el('tracking').hidden = follow === -1
+    hint.hidden = follow !== -1
+    if (follow >= 0) {
+      const p = walkers[follow].target
+      stepLength.max = String(Math.round(0.94 * p.legs * 100))
+      cadence.value = String(Math.round(p.cadence))
+      stepLength.value = String(Math.round(p.step * 100))
+      el('pace').textContent = cadence.value + ' steps/min'
+      el('length').textContent = stepLength.value + ' cm'
+      Array.from(el('styles').children).forEach((b, i) =>
+        b.setAttribute('aria-pressed', String(i === p.style)),
+      )
+      const id = document.createElement('strong')
+      id.textContent = String(follow + 1).padStart(2, '0')
+      el('walker').replaceChildren(
+        id,
+        styles[p.style] + ' · ' + Math.round(p.cadence) + ' steps/min',
+        icon(SlidersHorizontal),
+      )
+    } else showGait(false)
+  }
+  function view(name: string, id = -1) {
+    follow = id
+    mode = name
+    if (follow === -1) {
+      pitch = name === 'Overhead' ? 1.42 : 0.115
+      angle = name === 'Overhead' ? 0 : 0.36
+      distance = name === 'Overhead' ? 14 : 7.77
+    } else {
+      pitch = 0.054
+      angle = name === 'Front view' ? 0 : name === 'Rear view' ? pi : name === 'Side view' ? -pi / 2 : -1.08
+      distance = 4.68
+    }
+    el('camera').querySelector('span')!.textContent = name
+    displayPerson()
+    dirty = true
+  }
+  const select = (id: number) => view(follow < 0 ? 'Follow' : mode, (id + 8) % 8)
+  function changePerson(delta: number) {
+    select(follow < 0 ? (delta > 0 ? 0 : 7) : follow + delta)
+  }
+  function positionCamera(dt: number) {
+    const w = walkers[follow]
+    const target = w?.center
+    const factor = snap ? 1 : 1 - Math.exp(-dt * 9)
+    const goal = target ? target.pos : new T.Vector3()
+    goal.y = w ? w.p.height * (innerHeight < 550 ? 0.314 : 0.411) : 0.7
+    look.lerp(goal, factor)
+    const yaw = angle + (target?.yaw ?? 0)
+    heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
+    const d = distance * (w ? w.p.height / 1.75 : 1) * (innerHeight < 550 ? 1.18 : 1)
+    const r = d * Math.cos(pitch)
+    const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
+    dest.add(look)
+    camera.position.lerp(dest, snap ? 1 : 1 - Math.exp(-dt * 15))
+    camera.lookAt(look)
+    const line = camera.getWorldDirection(new T.Vector3())
+    const limit = Math.max(0.04, camera.position.distanceTo(look) - (w ? 1.16 : 3.22))
+    propClip.setFromNormalAndCoplanarPoint(line, camera.position.clone().addScaledVector(line, limit))
+    for (let i = 0; i < actors.length; i++) {
+      // Fade intervening pedestrians without altering their paths or poses.
+      let opacity = 1
+      if (w && i !== follow) {
+        const other = walkers[i].center.pos
+        other.y = look.y
+        const offset = other.sub(camera.position)
+        const depth = offset.dot(line)
+        if (depth < camera.position.distanceTo(look) - 0.2) {
+          const lateral = Math.abs(offset.x * line.z - offset.z * line.x)
+          opacity = 0.06 + 0.94 * clamp((lateral - 0.4) / 0.42)
+        }
+      }
+      actors[i].fade(opacity)
+    }
+    snap = false
+    dirty =
+      dest.distanceToSquared(camera.position) > 0.000001 ||
+      look.distanceToSquared(goal) > 0.000001 ||
+      Math.abs(Math.sin(yaw - heading)) > 0.0001
+  }
+  function togglePlay(value = !playing) {
+    playing = value
+    el('play').replaceChildren(icon(value ? Pause : Play))
+    el('play').title = value ? 'Pause (Space)' : 'Play (Space)'
+    el('play').setAttribute('aria-label', value ? 'Pause' : 'Play')
+  }
+  function toggleBones() {
+    skeleton = !skeleton
+    el('bones').setAttribute('aria-pressed', String(skeleton))
+    dirty = true
+  }
+  function closeMenus() {
+    for (const m of document.querySelectorAll<HTMLElement>('.options')) {
+      m.hidden = true
+      m.previousElementSibling!.setAttribute('aria-expanded', 'false')
+    }
+  }
+  function menu(
+    trigger: string,
+    menu: string,
+    choices: string[],
+    selected: () => string,
+    choose: (s: string) => void,
+  ) {
+    const panel = el(menu)
+    el(trigger).onclick = () => {
+      const opening = panel.hidden
+      closeMenus()
+      if (!opening) return
+      el(trigger).setAttribute('aria-expanded', 'true')
+      panel.hidden = false
+      panel.replaceChildren()
+      for (const name of choices) {
+        const option = document.createElement('button')
+        option.textContent = name
+        if (name === selected()) {
+          option.className = 'selected'
+          option.append(icon(Check))
+        }
+        option.onclick = () => {
+          choose(name)
+          closeMenus()
+          el(trigger).focus({ preventScroll: true })
+        }
+        panel.append(option)
+      }
+    }
+  }
+  menu(
+    'speed',
+    'rates',
+    ['0.25×', '0.5×', '0.75×', '1×', '1.5×', '2×'],
+    () => speed + '×',
+    (s) => {
+      speed = parseFloat(s)
+      el('speed').querySelector('span')!.textContent = s
+    },
+  )
+  menu(
+    'camera',
+    'views',
+    ['Street view', 'Overhead', 'Follow', 'Side view', 'Front view', 'Rear view'],
+    () => mode,
+    (name) => {
+      view(name, ['Street view', 'Overhead'].includes(name) ? -1 : follow < 0 ? 0 : follow)
+    },
+  )
+  el('prev').onclick = () => changePerson(-1)
+  el('next').onclick = () => changePerson(1)
+  el('exit').onclick = () => view('Street view')
+  el('play').onclick = () => togglePlay()
+  el('regenerate').onclick = regenerate
+  el('bones').onclick = toggleBones
+  el('help').onclick = () => dialog.showModal()
+  el('close').onclick = () => dialog.close()
+  dialog.onclick = (e) => {
+    if (e.target === dialog) dialog.close()
+  }
+  el('expand').onclick = async () => {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }
+  if (!document.fullscreenEnabled) el('expand').hidden = true
+  document.onfullscreenchange = () => {
+    el('expand').replaceChildren(icon(document.fullscreenElement ? Minimize : Maximize))
+    el('expand').title = document.fullscreenElement ? 'Exit full screen (F)' : 'Full screen (F)'
+    el('expand').setAttribute('aria-label', el('expand').title)
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!(e.target as HTMLElement).closest('.drop')) closeMenus()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (dialog.open || e.altKey || e.ctrlKey || e.metaKey) return
+    const key = e.key.toLowerCase()
+    if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
+    if (key === 'escape') {
+      if (document.querySelector('.options:not([hidden])')) closeMenus()
+      else if (!el('gait').hidden) showGait(false)
+      else view('Street view')
+    } else if (key === ' ') {
+      e.preventDefault()
+      togglePlay()
+    } else if (key === '.') {
+      togglePlay(false)
+      rate += 1 / 30
+      dirty = true
+    } else if (key === 'r') regenerate()
+    else if (key === 's') toggleBones()
+    else if (key === 'f') el('expand').click()
+    else if (key === '?') dialog.showModal()
+    else if (key === 'arrowright' || key === 'arrowleft') changePerson(key === 'arrowright' ? 1 : -1)
+    else if (/^[1-8]$/.test(key)) select(+key - 1)
+  })
+  const pointers = new Map<number, T.Vector2>()
+  let moved = 0
+  const pinch = () => {
+    const [a, b] = [...pointers.values()]
+    return a.distanceTo(b)
+  }
+  function zoom(f: number) {
+    distance = clamp(distance * f, follow < 0 ? 3.5 : 1.5, mode === 'Overhead' ? 22 : 8)
+    dirty = true
+  }
+  canvas.onwheel = (e) => {
+    e.preventDefault()
+    zoom(Math.exp(e.deltaY * 0.0012))
+  }
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId)
+    pointers.set(e.pointerId, new T.Vector2(e.clientX, e.clientY))
+    moved = pointers.size === 1 ? 0 : 10
+  }
+  const ray = new T.Raycaster()
+  function hit(x: number, y: number) {
+    ray.setFromCamera(new T.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
+    let best = Infinity,
+      id = -1
+    actors.forEach((actor, i) => {
+      const dist = actor.hit(ray.ray)
+      if (dist < best) {
+        best = dist
+        id = i
+      }
+    })
+    return id
+  }
+  canvas.onpointermove = (e) => {
+    const last = pointers.get(e.pointerId)
+    if (!last) {
+      canvas.style.cursor = hit(e.clientX, e.clientY) < 0 ? 'grab' : 'pointer'
+      return
+    }
+    if (pointers.size === 2) {
+      const old = pinch()
+      last.set(e.clientX, e.clientY)
+      zoom(old / Math.max(1, pinch()))
+    } else {
+      const dx = e.clientX - last.x,
+        dy = e.clientY - last.y
+      moved += Math.hypot(dx, dy)
+      angle -= dx * 0.006
+      pitch = clamp(pitch + dy * 0.005, -0.085, 1.54)
+      last.set(e.clientX, e.clientY)
+      canvas.style.cursor = 'grabbing'
+      dirty = true
+    }
+  }
+  canvas.onpointerup = (e) => {
+    pointers.delete(e.pointerId)
+    canvas.style.cursor = 'grab'
+    if (moved < 6) {
+      const id = hit(e.clientX, e.clientY)
+      if (id >= 0) select(id)
+      else if (follow >= 0) view('Street view')
+    }
+  }
+  canvas.onpointercancel = (e) => pointers.delete(e.pointerId)
+  regenerate()
+  view('Street view')
+  togglePlay(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  el('status').hidden = true
+  let previous = performance.now()
+  const step = 1 / 120
+  function draw(time: number) {
+    const dt = clamp((time - previous) / 1000, 0, 0.1)
+    previous = time
+    if (!playing && !dirty) return
+    if (playing) rate += dt * speed
+    // Also consume the fractional tick so slow motion advances every display frame.
+    while (rate > 0) {
+      const slice = Math.min(rate, step)
+      for (const w of walkers) w.tick(slice, walkers)
+      rate -= slice
+    }
+    actors.forEach((actor, i) => actor.update(skeleton && (follow < 0 || follow === i)))
+    positionCamera(dt)
+    renderer.render(scene, camera)
+  }
+  renderer.setAnimationLoop(draw)
+}
+start().catch((e) => {
+  el('status').textContent = 'Unable to load Stride. Check WebGL 2 and reload.'
+  console.error(e)
+})
