@@ -18,15 +18,14 @@ import {
   Check,
   SlidersHorizontal,
   UsersRound,
-  Wallet,
-  Watch,
+  ArrowUpFromLine,
   Smartphone,
   Route,
   Eye,
   Footprints,
   X,
 } from 'lucide'
-import { clamp, styles } from './identity'
+import { clamp, smooth, styles } from './identity'
 import { Walker, pi } from './walk'
 import { actions, closePass, population, handStyles, walkAround } from './crowd'
 import { portraits } from './head'
@@ -229,6 +228,11 @@ async function start() {
       )
     }
     goal.y = w ? w.p.height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
+    // Keep the phone above the playback controls while the walker crouches.
+    if (w?.action === 'pickup') {
+      const u = w.actionTime / w.duration
+      goal.y -= w.p.height * 0.145 * smooth(0, 0.34, u) * smooth(0.82, 0.58, u)
+    }
     look.lerp(goal, factor)
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
@@ -358,8 +362,7 @@ async function start() {
     phone: Smartphone,
     around: Route,
     look: Eye,
-    watch: Watch,
-    pickup: Wallet,
+    pickup: ArrowUpFromLine,
     pass: UsersRound,
   }
   function direct(key: keyof typeof events) {
@@ -397,8 +400,11 @@ async function start() {
           angle = -0.65
           distance = 4.35
         }
-        if (key === 'pickup') pitch = 0.18
-        if (key === 'watch') angle = -0.62
+        if (key === 'pickup') {
+          pitch = 0.29
+          angle = -1.16
+          distance = 4.66
+        }
         togglePlay(true)
       }
       closeMenus()

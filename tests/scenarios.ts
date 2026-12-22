@@ -1,6 +1,7 @@
 import { Vector3 as V } from 'three'
 import { cast } from '../src/identity'
 import { Walker, closePass, population, walkAround, handStyles } from '../src/crowd'
+import { pocketSeam, phoneHeight } from '../src/phone'
 import { pose } from '../src/walk'
 
 const dt = 1 / 120
@@ -12,7 +13,7 @@ if (new Set(first.map((w) => w.p.temperament)).size < 4) throw Error('Missing te
 // Measure motion between rendered positions. A planted final foot should
 // still have a short approach, with no sudden loss of forward velocity.
 for (const w of makeCrowd(1)) {
-  w.request('watch')
+  w.request('phone')
   let last = w.center.pos
   let speed = 0
   let approach = 0
@@ -39,10 +40,11 @@ for (const w of first) {
   const build = w.p.build
   w.setGait((w.original + 2) % 6)
   if (w.target.build !== build || w.target.legs !== w.p.legs) throw Error('Gait edit changed identity')
-  for (const action of ['pickup', 'watch', 'look', 'phone'] as const) {
+  for (const action of ['pickup', 'look', 'phone'] as const) {
     w.request(action)
     let previous = pose(w)
     let ground: V | undefined
+    let depth = Infinity
     let raised = false,
       seen = false
     for (let n = 0; n < 11 / dt && w.action; n++) {
@@ -50,9 +52,31 @@ for (const w of first) {
       const frame = pose(w)
       const hand = frame.limbs[0]
       const u = w.actionTime / w.duration
-      if (frame.wallet && u < 0.48) {
-        ground ??= frame.wallet.position.clone()
-        if (ground.distanceTo(frame.wallet.position) > 1e-6) throw Error('Moving ground target')
+      const device = frame.phone
+      if (action === 'pickup' && device) {
+        const k = w.p.scale
+        if (device.scale !== k) throw Error('Phone changed size during pickup')
+        if (u < 0.49) {
+          ground ??= device.position.clone()
+          const screen = new V(0,0,-1).applyQuaternion(device.rotation)
+          if (ground.distanceTo(device.position)>1e-6 || Math.abs(ground.y - 0.01*k)>1e-6 || screen.y<0.999)
+            throw Error('Phone moved on the pavement')
+        }
+        if (u >= 0.47 && u < 0.512) {
+          const contact = new V(-0.087,-0.036,0.056).multiplyScalar(k).applyQuaternion(device.rotation).add(hand.wrist)
+          error = Math.max(error, contact.distanceTo(device.position))
+          if (hand.pinch < 0.88) throw Error('Grip did not close before lift')
+          grips++
+        }
+        if (device.position.y>0.56) raised=true
+        if (device.clip) {
+          const mouth = pocketSeam(w.p,-1)[1].applyQuaternion(frame.pelvisQ).add(frame.pelvis)
+          const up = new V(0,1,0).applyQuaternion(device.rotation)
+          const gap = device.clip.distanceToPoint(device.position)
+          if (up.y<0.82 || gap>depth+0.001 || mouth.addScaledVector(up,gap).distanceTo(device.position)>0.005)
+            throw Error('Phone missed the pocket opening')
+          depth = gap
+        }
       }
       if (u >= 0) {
         seen = true
@@ -66,30 +90,18 @@ for (const w of first) {
           )
             throw Error('Arm stretched')
         }
-        if (action === 'pickup' && u >= 0.47 && u <= 0.505) {
-          if (!ground || !frame.wallet) throw Error('Missing wallet')
-          const fingers = new V(0.022, -0.132, 0)
-            .multiplyScalar(w.p.scale)
-            .applyQuaternion(hand.handQ)
-            .add(hand.wrist)
-          error = Math.max(error, ground.distanceTo(fingers))
-          grips++
-        }
-        if (action === 'pickup' && frame.wallet && frame.wallet.position.y > 0.56) raised = true
         if (action === 'phone' && u > 0.32 && u < 0.72) {
           if (!frame.phone) throw Error('Missing phone during read')
           const screen = new V(0, 0, -1).applyQuaternion(frame.phone.rotation)
           const eye = frame.head.clone().sub(frame.phone.position).normalize()
           if (screen.dot(eye) < 0.65 || hand.wrist.y < frame.chest.y - 0.34) throw Error('Screen turned away')
         }
-        if (action === 'watch' && u > 0.35 && u < 0.68 && hand.wrist.y < frame.chest.y - 0.26)
-          throw Error('Watch did not reach eye line')
       }
       previous = frame
     }
     if (!seen || w.action || (action === 'pickup' && !raised)) throw Error('Incomplete gesture')
     if (previous.phone) throw Error('Phone not stowed')
-    if (previous.wallet) throw Error('Wallet still visible after stowing')
+    if (action === 'pickup' && (!ground || depth > -phoneHeight * w.p.scale / 2)) throw Error('Phone vanished before insertion')
     for (let n = 0; n < 1.5 / dt; n++) w.tick(dt, [])
     if (w.speed < 0.3) throw Error('Did not resume walking')
   }
@@ -155,7 +167,7 @@ for (const seed of [1, 3, 5, 10, 13, 17, 25, 39, 53, 58]) {
   if (subject.gap(obstacle) > 0 || waiting > 1) throw Error('Directed walker stalled or did not pass')
 }
 
-// A long stride behind a watch check used to land on the trailing heel
+// A long stride behind a phone check used to land on the trailing heel
 // as it settled. Check both ends of the shoes throughout the weight shift.
 const queue = population(13)
 const follower = queue[14]
@@ -171,14 +183,14 @@ for (let k = 0; k < 12 / dt; k++) {
   if (k === 0 || k === 10 / dt) closePass(queue, -1)
   if (k === Math.round(4.32 / dt)) walkAround(queue, -1)
   for (const w of queue) w.tick(dt, queue)
-  if (leader.action !== 'watch') continue
+  if (leader.action !== 'phone') continue
   const heels = shoeEnds(leader)
   for (const toe of shoeEnds(follower)) {
     for (const heel of heels) heelDistance = Math.min(heelDistance, toe.distanceTo(heel))
   }
 }
 if (!(heelDistance >= 0.054 * (leader.p.foot + follower.p.foot) && heelDistance < 0.6))
-  throw Error('Invalid shoe clearance during a watch check')
+  throw Error('Invalid shoe clearance during a phone check')
 
 let closest = Infinity,
   shoeGap = Infinity,

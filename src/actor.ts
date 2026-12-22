@@ -57,18 +57,7 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
     group.add(shadow)
     return shadow
   })
-  const wallet = new T.Group()
-  const leather = new T.Mesh(
-    new T.BoxGeometry(0.089, 0.027, 0.135),
-    new T.MeshStandardMaterial({ color: 0xbf4b21 }),
-  )
-  const clasp = new T.Mesh(
-    new T.BoxGeometry(0.045, 0.008, 0.024),
-    new T.MeshStandardMaterial({ color: 0xffc467 }),
-  )
-  clasp.position.set(0.022, 0.014, 0)
-  wallet.add(leather, clasp)
-  group.add(person.mesh, rig.group, wallet)
+  group.add(person.mesh, rig.group)
   let device: ReturnType<typeof handset> | undefined
   let a: Pose
   function update(show: boolean) {
@@ -80,16 +69,11 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         group.add(device.mesh)
       }
       device.mesh.visible = true
+      device.setPocket(a.phone.clip)
       device.mesh.position.copy(a.phone.position)
       device.mesh.quaternion.copy(a.phone.rotation)
       device.mesh.scale.setScalar(a.phone.scale)
     } else if (device) device.mesh.visible = false
-    wallet.visible = !!a.wallet
-    if (a.wallet) {
-      wallet.position.copy(a.wallet.position)
-      wallet.quaternion.copy(a.wallet.rotation)
-      wallet.scale.setScalar(a.wallet.scale)
-    }
     rig.group.visible = show
     if (show) rig.update(a)
     a.limbs.forEach(({ foot }, i) => {
@@ -127,7 +111,7 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         mat.needsUpdate = true
       }
       if (opacity < 0.5) {
-        rig.group.visible = wallet.visible = false
+        rig.group.visible = false
         if (device) device.mesh.visible = false
       }
       shadows.forEach((m) => (m.material.opacity *= opacity))
@@ -136,10 +120,6 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
       device?.dispose()
       person.dispose()
       rig.dispose()
-      for (const m of [leather, clasp]) {
-        m.geometry.dispose()
-        m.material.dispose()
-      }
       shadows.forEach((m) => {
         m.geometry.dispose()
         m.material.dispose()

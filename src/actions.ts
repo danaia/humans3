@@ -1,6 +1,7 @@
-import { Vector3 as V, Quaternion as Q } from 'three'
+import { Vector3 as V, Quaternion as Q, Plane } from 'three'
 import type { Walker } from './crowd'
 import { clamp, mix, smooth, drift } from './identity'
+import { phoneHeight, pocketSeam } from './phone'
 import pickup from './pickup.json'
 import phone from './phone.json'
 
@@ -24,23 +25,22 @@ export function gesture(w: Walker) {
   const u = clamp(w.actionTime / w.duration)
   const look = w.action === 'look' ? smooth(0, 0.18, u) * smooth(1, 0.77, u) : 0
   const scan = look * (w.p.phase < 0.5 ? -1 : 1) * mix(1, -0.77, smooth(0.33, 0.63, u))
-  const watch = w.action === 'watch' ? smooth(0, 0.3, u) * smooth(1, 0.73, u) : 0
   const bend = w.action === 'pickup' ? smooth(0, 0.23, u) * smooth(1, 0.77, u) : 0
   const reach = bend ? takeAt(pickup, u) : null
-  const grip = bend ? smooth(0.36, 0.47, u) * smooth(0.61, 0.505, u) : 0
-  const pocket = bend ? smooth(0.7, 0.85, u) : 0
+  const grip = bend ? smooth(0.325, 0.458, u) * smooth(0.615, 0.515, u) : 0
+  const grasp = bend ? smooth(0.4, 0.467, u) * smooth(0.899, 0.853, u) : 0
+  const carrying = bend ? smooth(0.165, 0.42, u) * smooth(1, 0.9, u) : 0
   const idle = !!w.station
-  const reading = idle ? 1 : w.action === 'phone' ? smooth(0, 0.135, u) * smooth(1, 0.87, u) : 0
+  const reading = idle ? 1 : w.action === 'phone' ? smooth(0, 0.07, Math.min(u, 1 - u)) : 0
   const clock = w.time * (0.61 + 0.3 * w.p.phase) + w.p.phase * 45
   // Stay inside the take's reading interval while waiting on the sidewalk.
   const frame = idle ? 0.5 + 0.205 * Math.sin(clock) : u
   const check = reading ? takeAt(phone, frame) : null
   const raised = check ? smooth(0.11, 0.29, frame) * smooth(0.93, 0.73, frame) : 0
-  const visible = check ? smooth(0.095, 0.155, frame) * smooth(0.91, 0.835, frame) : 0
   const scroll =
     raised * smooth(-0.32, 0.24, drift(1.43 * w.time, w.p.seed + 325)) * Math.sin(8.4 * w.time + w.p.seed)
   const lookUp = idle ? smooth(0.63, 0.94, Math.cos(clock * 0.69)) : 0
-  return { u, scan, watch, bend, reach, grip, pocket, check, reading, raised, visible, scroll, lookUp }
+  return { u, scan, bend, reach, grip, grasp, carrying, check, reading, raised, scroll, lookUp }
 }
 
 export function twoLink(start: V, end: V, pole: V, upper: number, lower: number) {
@@ -61,6 +61,7 @@ const gripQ = new Q(-0.5, 0.5, 0.5, 0.5)
 const turn = (x: number, y: number, z: number, a: number) => new Q().setFromAxisAngle(new V(x, y, z), a)
 
 type ArmFrame = {
+  device: ReturnType<typeof phoneTarget>
   pos: V
   facing: Q
   pelvis: V
@@ -79,7 +80,7 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   const k = p.scale
   const right = side < 0
   const local = (x: number, y: number, z: number) => new V(x, y, z).multiplyScalar(k).applyQuaternion(facing)
-  const solve = (goal: V, pole: V, weight: number, dial = false) => {
+  const solve = (goal: V, pole: V, weight: number) => {
     const reach = p.arm + p.forearm
     const direction = goal.clone().sub(shoulder)
     // Ease into full extension before the analytic solve goes singular.
@@ -91,15 +92,6 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
       new Q().setFromUnitVectors(down, b.clone().sub(a).normalize()).multiply(facing)
     const upper = align(shoulder, elbow)
     const fore = align(elbow, goal)
-    if (dial) {
-      // Roll the forearm so that the dial on its outside faces the eyes.
-      const axis = goal.clone().sub(elbow).normalize()
-      const normal = new V(-1, 0, 0).applyQuaternion(fore)
-      const eye = chest.clone().sub(goal)
-      eye.y += 0.16 * k
-      const angle = Math.atan2(axis.dot(normal.clone().cross(eye)), normal.dot(eye))
-      fore.premultiply(new Q().setFromAxisAngle(axis, angle))
-    }
     upperQ.slerp(upper, weight)
     foreQ.slerp(fore, weight)
   }
@@ -143,51 +135,91 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   }
 
   const pole = local(side * 0.72, -0.72, -0.9)
-  if (g.reach) {
-    const [, , , , , rx, ry, rz, lx, ly, lz] = g.reach
-    const goal = right
-      ? local(rx, ry, rz)
-          .lerp(local(-0.3, 0.15, 0.4), g.grip)
-          .lerp(local(-0.225, 1.005, 0.126), g.pocket)
-      : local(lx, ly, lz)
-    solve(goal.add(pos), pole, g.bend)
-  } else if (right && g.watch) solve(local(0.018, -0.207, 0.306).add(chest), pole, g.watch, true)
-  else if (right && g.check) {
-    const [, , , , , x, y, z] = g.check
-    const goal = local(
-      x + 0.065 * g.raised,
-      y - 0.92 + (w.station?.seated ? 0.044 : 0),
-      z + 0.026 * g.raised,
-    ).add(pelvis)
-    solve(goal, local(-0.46, -1, -0.77), g.reading)
+  if (right && frame.device) {
+    solve(frame.device.wrist, pole, frame.device.weight)
+  } else if (g.reach) {
+    const [, , , , , , , , lx, ly, lz] = g.reach
+    solve(local(lx, ly, lz).add(pos), pole, g.bend)
   }
 
   return { palm, weight, close }
 }
 
-export function phoneGrip(facing: Q, g: ReturnType<typeof gesture>) {
-  return facing
-    .clone()
-    .multiply(turn(1, 0, 0, 0.75 + (1 - g.raised) * 0.77))
-    .multiply(turn(0, 0, 1, 0.095 + 0.034 * g.scroll))
-    .multiply(gripQ)
-}
-export function phonePose(w: Walker, g: ReturnType<typeof gesture>, wrist: V, hand: Q) {
-  if (!g.visible) return null
-  const rotation = hand.clone().multiply(gripQ.clone().invert())
-  const position = new V(0.072, 0.055, -0.027).multiplyScalar(w.p.scale).applyQuaternion(rotation).add(wrist)
-  return { position, rotation, scale: g.visible * w.p.scale }
+
+// Right wrist at contact with the screen-up phone, in the stance frame.
+// The same point drives the knee correction and the hand solve.
+export const pickupWrist = new V(-0.30, 0.066, 0.37)
+const floorOffset = new V(-0.087, -0.036, 0.056)
+const half = Math.PI / 2
+const flat = turn(0, 1, 0, half).multiply(turn(1, 0, 0, half))
+
+// The phone enters bottom first. The opening and its fabric clipping plane
+// follow the same pelvis-local seam as the trousers, including hip roll.
+function frontPocket(w: Walker, pelvis: V, pelvisQ: Q, depth: number) {
+  const mouth = pocketSeam(w.p, -1)[1].applyQuaternion(pelvisQ).add(pelvis)
+  const upright = pelvisQ.clone().multiply(turn(0,1,0,2.2)).multiply(turn(0,0,1,-0.26)).multiply(turn(1,0,0,-0.31))
+  const up = new V(0,1,0).applyQuaternion(upright)
+  const clip = depth > 0 ? new Plane().setFromNormalAndCoplanarPoint(up,mouth) : null
+  const center = mouth.addScaledVector(up,w.p.scale * mix(0.098,-phoneHeight/2-0.006,depth))
+  return { upright, center, clip }
 }
 
-export function walletPose(w: Walker, u: number, wrist: V, facing: Q) {
-  if (w.action !== 'pickup' || w.next.move > 0 || u >= 0.91) return null
-  const held = u >= 0.48
+type Gesture = ReturnType<typeof gesture>
+
+// The wrist follows the baked take between the pocket and reading height.
+// Turn the screen toward the body and shift the grip to the upper edge
+// before feeding the phone back into the same opening.
+function checkTarget(w: Walker, g: Gesture, facing: Q, pelvis: V, pelvisQ: Q) {
   const k = w.p.scale
-  const rotation = held ? facing : new Q().setFromAxisAngle(new V(0, 1, 0), w.next.yaw - w.next.steer)
-  const offset = held ? new V(0.022, -0.132, 0) : new V(-0.278, 0.018, 0.4)
-  const position = offset
-    .multiplyScalar(k)
-    .applyQuaternion(rotation)
-    .add(held ? wrist : w.next.pos)
-  return { position, rotation, scale: k * smooth(0.91, 0.84, u) }
+  const [, , , , , x, y, z] = g.check!
+  const wrist = new V(x + 0.065 * g.raised, y - 0.92 + (w.station?.seated ? 0.044 : 0), z + 0.026 * g.raised)
+    .multiplyScalar(k).applyQuaternion(facing).add(pelvis)
+  const rotation = facing.clone().multiply(turn(1,0,0,0.75+(1-g.raised)*0.77))
+    .multiply(turn(0,0,1,0.095+0.034*g.scroll))
+  const offset = new V(0.072,0.055,-0.027).multiplyScalar(k)
+  const edge = w.station ? 0.5 : Math.min(g.u,1-g.u)
+  const align = smooth(0.30,0.165,edge)
+  const depth = smooth(0.165,0.07,edge)
+  let clip: Plane | null = null
+  if (align) {
+    const pocket = frontPocket(w,pelvis,pelvisQ,depth)
+    clip = pocket.clip
+    rotation.slerp(pocket.upright.multiply(turn(0,1,0,Math.PI)),align)
+    offset.lerp(new V(0.046,-0.094,-0.035).multiplyScalar(k),align)
+    wrist.lerp(pocket.center.sub(offset.clone().applyQuaternion(rotation)),align)
+  }
+  const palm = rotation.clone().multiply(turn(0,0,1,-1.04*align)).multiply(gripQ)
+  return {wrist, weight:g.reading, palm, rotation, offset, visible: depth < 1, ground:null, clip}
+}
+
+// Drive the wrist toward the phone at contact, then let the solved hand
+// carry the rigid handset until its top edge clears the trouser seam.
+export function phoneTarget(w: Walker, g: Gesture, pos: V, facing: Q, pelvis: V, pelvisQ: Q) {
+  if (g.check) return checkTarget(w,g,facing,pelvis,pelvisQ)
+  if (w.action !== 'pickup' || w.next.move > 0) return null
+  const k = w.p.scale
+  const {u} = g
+  const lift = smooth(0.52, 0.72, u)
+  const align = smooth(0.61, 0.77, u)
+  const depth = smooth(0.77, 0.9, u)
+  const {upright,center,clip} = frontPocket(w,pelvis,pelvisQ,depth)
+  const stance = turn(0,1,0,w.next.yaw - w.next.steer)
+  const rotation = stance.clone().multiply(flat).slerp(upright, smooth(0.535,0.765,u))
+  const offset = floorOffset.clone().lerp(new V(-0.032,-0.105,0.04),lift).multiplyScalar(k)
+  const palm = rotation.clone().multiply(turn(0,0,1,1.06*lift)).multiply(turn(0,1,0,Math.PI+0.23)).multiply(gripQ)
+  const wrist = pickupWrist.clone().multiplyScalar(k).applyQuaternion(stance).add(w.next.pos)
+  const ground = u < 0.49 ? wrist.clone().add(offset.clone().applyQuaternion(rotation)) : null
+  if (g.reach) {
+    const [, , , , , x, y, z] = g.reach
+    wrist.lerp(new V(x,y,z).multiplyScalar(k).applyQuaternion(facing).add(pos),1-g.grip)
+    wrist.lerp(center.sub(offset.clone().applyQuaternion(rotation)),align)
+  }
+  return {wrist, weight:Math.max(g.bend,g.carrying), palm, rotation, offset, visible: depth < 1, ground, clip}
+}
+
+export function phonePose(device: ReturnType<typeof phoneTarget>, wrist: V, scale: number) {
+  if (!device?.visible) return null
+  const {ground, offset, rotation, clip} = device
+  const position = ground ?? offset.applyQuaternion(rotation).add(wrist)
+  return {position, rotation, scale, clip}
 }

@@ -2,7 +2,7 @@ import { Vector3 as V, Quaternion as Q, Euler } from 'three'
 import { clamp, drift, mix, smooth } from './identity'
 import type { Sample } from './motion'
 import { Walker } from './crowd'
-import { aimArm, gesture, twoLink, walletPose, phoneGrip, phonePose } from './actions'
+import { aimArm, gesture, twoLink, pickupWrist, phoneTarget, phonePose } from './actions'
 export { Walker }
 export const pi = Math.PI
 const { sin, cos } = Math
@@ -84,7 +84,7 @@ export function pose(w: Walker) {
   const { p, time: t, phase: u, now, next, prev } = w
   const { pos, yaw } = w.center
   const g = gesture(w)
-  const { bend, reach: take, watch, scan } = g
+  const { bend, reach: take, scan } = g
   const facing = rot(yaw)
   const slow = (channel: number, rate = 0.7) => drift(t * rate, p.seed + channel)
   const wave = pi * (u + (now.side < 0 ? 1 : 0))
@@ -176,12 +176,11 @@ export function pose(w: Walker) {
     motion.lean * drive +
     0.035 * brake
   pitch +=
-    0.095 * watch + (g.check?.[3] ?? 0) * g.reading * 0.82 + (seated ? 0.16 : 0) + 0.011 * rest * slow(45)
+    (g.check?.[3] ?? 0) * g.reading * 0.82 + (seated ? 0.16 : 0) + 0.011 * rest * slow(45)
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   const twist =
     motion.chestYaw * energy * (1 + 0.1 * slow(33)) +
     0.28 * scan +
-    0.13 * watch +
     (take?.[4] ?? 0) * bend +
     0.46 * w.caution * (1 - bend) * (1 - 0.55 * g.reading) +
     0.062 * rest * slow(43, 0.48) +
@@ -195,7 +194,7 @@ export function pose(w: Walker) {
   // Both prints stay fixed while the hand closes on the ground target.
   if (take) {
     const shoulder = new V(-p.shoulder, -0.014, 0.009).applyQuaternion(chestQ).add(chest)
-    const target = new V(-0.3, 0.15, 0.4).multiplyScalar(p.scale).applyQuaternion(facing).add(pos)
+    const target = pickupWrist.clone().multiplyScalar(p.scale).applyQuaternion(facing).add(pos)
     const offset = shoulder.sub(target)
     const maxY = Math.sqrt(Math.max(0, (p.arm + p.forearm - 0.025) ** 2 - offset.x ** 2 - offset.z ** 2))
     const correction =
@@ -204,7 +203,7 @@ export function pose(w: Walker) {
   }
   const glance = slow(25, 0.4)
   const read = g.raised * (1 - g.lookUp)
-  const attention = 1 - Math.max(watch, bend, read, Math.abs(scan))
+  const attention = 1 - Math.max(bend, read, Math.abs(scan))
   const headQ = rot(
     yaw +
       0.48 * headLead +
@@ -219,7 +218,6 @@ export function pose(w: Walker) {
       0.042 * slow(17, 0.35) +
       read * 0.69 +
       attention * w.glanceDown +
-      watch * 0.68 +
       bend * (0.53 + pitch * 0.6),
     sway * 0.28 + 0.027 * slow(18, 0.43),
   )
@@ -231,6 +229,7 @@ export function pose(w: Walker) {
       ),
     )
   head.y -= 0.18 * rise
+  const device = phoneTarget(w,g,pos,facing,pelvis,pelvisQ)
   const limbs = sides.map((s, i) => {
     const hip = hips[i].add(pelvis)
     const foot = feet[i]
@@ -261,10 +260,10 @@ export function pose(w: Walker) {
       upperQ.slerp(chestQ.clone().multiply(rot(0, armPitch, s * 0.039)), strap)
       foreQ.slerp(chestQ.clone().multiply(rot(-s * 0.29, armPitch - flex, -s * 0.059)), strap)
     }
-    const directed = s < 0 ? w.pocket || w.chestHand || g.reading || watch : w.leftPocket || seated
+    const directed = s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated
     const restHand =
       directed || (bend && strap < 1)
-        ? aimArm(w, g, s, { pos, facing, pelvis, pelvisQ, chest, chestQ, shoulder, knee, upperQ, foreQ })
+        ? aimArm(w, g, s, { device, pos, facing, pelvis, pelvisQ, chest, chestQ, shoulder, knee, upperQ, foreQ })
         : null
     const elbow = shoulder.clone().add(new V(0, -p.arm, 0).applyQuaternion(upperQ))
     const wrist = elbow.clone().add(new V(0, -p.forearm, 0).applyQuaternion(foreQ))
@@ -274,20 +273,13 @@ export function pose(w: Walker) {
         rot(-s * 0.21, mix(0.11, -0.68, strap) + 0.078 * s * sin(wave - 0.43 - p.lag) * drive, 0.065 * s),
       )
     const texting = s < 0 ? g.reading : 0
-    const handWeight = (restHand?.weight ?? 0) * (1 - Math.max(bend, texting, s < 0 ? watch : 0))
+    const handWeight = (restHand?.weight ?? 0) * (1 - Math.max(bend, texting, s < 0 ? g.carrying : 0))
     // Let the forearm come off the backpack strap before rolling the
     // palm into a pocket. This keeps the wrist on one rotation arc.
     if (restHand) handQ.slerp(restHand.palm, strap ? smooth(0.48, 1, handWeight) : handWeight)
-    if (bend && s < 0) handQ.slerp(facing, bend)
-    if (texting) handQ.slerp(phoneGrip(facing, g), texting)
-    let curl = mix(
-      0.34 -
-        0.16 * armPhase +
-        0.14 * slow(32 + i) +
-        (s < 0 ? 0.76 * smooth(0.42, 0.49, g.u) * smooth(0.95, 0.86, g.u) * bend : 0),
-      1.04,
-      strap,
-    )
+    if (s < 0 && device) handQ.slerp(device.palm, Math.max(g.reading,g.carrying))
+    const pinch = s < 0 ? g.grasp : 0
+    let curl = mix(0.34 - 0.16 * armPhase + 0.14 * slow(32+i),1.04,strap)
     if (restHand) curl = mix(curl, restHand.close, handWeight)
     curl = mix(curl, 0.49, texting)
     return {
@@ -301,12 +293,13 @@ export function pose(w: Walker) {
       foreQ,
       handQ,
       curl,
+      pinch,
+      slide: pinch ? smooth(0.52,0.72,g.u) : 0,
       texting,
       scroll: texting * g.scroll,
     }
   })
-  const wallet = walletPose(w, g.u, limbs[0].wrist, facing)
-  const phone = phonePose(w, g, limbs[0].wrist, limbs[0].handQ)
-  return { phone, wallet, pos, yaw, pelvis, pelvisQ, spine, chest, chestQ, head, headQ, limbs }
+  const phone = phonePose(device,limbs[0].wrist,p.scale)
+  return { phone, pos, yaw, pelvis, pelvisQ, spine, chest, chestQ, head, headQ, limbs }
 }
 export type Pose = ReturnType<typeof pose>

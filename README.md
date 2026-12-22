@@ -7,12 +7,12 @@ npm ci
 npm run dev
 ```
 
-## Watch a walk
+## Follow a walk
 
 - Click a person to follow them. The left and right arrows cycle through all 21 people. The numbers 1–9 select the first nine. Esc returns to the street.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
-- **Natural** lets each person choose how to carry their hands. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. A phone or wallet takes priority while in use.
-- Choose **Sidewalk** in the camera menu to watch a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
+- **Natural** lets each person choose how to carry their hands. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
+- Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
 - Choose 0.25× to study foot roll. Playback speed changes the clock for the whole crowd. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
 
 ## Direct a scenario
@@ -21,10 +21,9 @@ Open **Scenarios** in street view to follow an available pedestrian, or click a 
 
 - **Check phone** slows the walker, draws a phone, tilts the screen toward their eyes and puts it away before they move on.
 - **Stop and look** settles the walker onto one foot and turns their head and shoulders to scan the street.
-- **Check watch** raises the right wrist, turns the dial toward the eyes and lowers the chin.
-- **Pick up wallet** places a wallet ahead of the planned stop. The walker plants both feet, crouches, grasps the wallet, stands and puts it away.
+- **Pick up phone** places a phone ahead of the planned stop. The walker plants both feet, crouches, lifts the phone, turns it upright and slides it into their right front pocket.
 - **Near miss** follows two oncoming walkers as they notice each other, shorten their steps and turn their shoulders to pass. The planner prefers the selected walker when a suitable pair is available.
-- **Walk around** asks the person ahead to pick up a wallet. The camera follows the approaching walker as they choose a path around the crouching person. Watch person 10 in the opening scene for a spontaneous example.
+- **Walk around** asks the person ahead to pick up a phone. The camera follows the approaching walker as they choose a path around the crouching person. Follow person 10 in the opening scene for a spontaneous example.
 
 **Automatic events** starts on. Switch it off to direct actions yourself. Walkers finish any action already underway and continue to avoid one another. Regenerating the crowd preserves this setting.
 
@@ -32,11 +31,11 @@ Open **Scenarios** in street view to follow an available pedestrian, or click a 
 
 Each walker gets a repeatable seed and a blend of two gait profiles, following the approach from the reef generator in `clouds/reef`. Interpolated noise varies cadence, step length, arm swing and glances. It acts on future steps and pose parameters. A planted foot retains its world-space anchor.
 
-Build, limb lengths, patience, attention and agility vary independently of the gait preset. Build influences preferred speed, stance width, pelvic shift and time spent on both feet. Some walkers favor one leg independently of their build. Attention affects how frequently someone checks their surroundings. Patience influences passing distance and the likelihood of checking a watch.
+Build, limb lengths, patience, attention and agility vary independently of the gait preset. Build influences preferred speed, stance width, pelvic shift and time spent on both feet. Some walkers favor one leg independently of their build. Attention affects how frequently someone checks their surroundings. Patience influences passing distance and the likelihood of checking a phone.
 
 The six styles use [Kimodo-SOMA-RP-v1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2). Each source take follows a six-second straight path at a specified speed. The converter aligns alternating heel strikes and fits periodic curves to the 3D joint trajectories across several strides. The browser samples those curves at the current stride phase for weight transfer, torso rotation, gaze, arm swing, knee bend, foot roll and ankle travel. Changing gait blends the curves without restarting the step.
 
-For the pickup, Kimodo receives eight timed sets of targets for the two feet and the right hand. The baked take supplies hip motion, spine pitch, shoulder twist and both wrist paths. The browser adapts the crouch depth to the person's reach and solves the elbows and knees against the grip and foot targets. The wallet stays on the ground until the fingers close.
+For the pickup, Kimodo receives eight timed sets of targets for the two feet and the right hand. The baked take supplies hip motion, spine pitch, shoulder twist and both wrist paths. The browser adapts the crouch depth to the person's reach and solves the elbows and knees against the grip and foot targets. The phone stays flat on the pavement until the fingers close. Its size stays constant as the wrist turns it upright. The pocket opening moves with the pelvis and hides the phone progressively as it slides inside.
 
 For the phone check, ten timed targets guide the feet and right wrist from the hip to reading height and back. The viewer fits this motion to each person's shoulders and arm lengths. The phone follows the palm while the thumb scrolls. The sidewalk readers use the reading portion with individual weight shifts and a separate seated leg pose.
 
@@ -68,8 +67,8 @@ The noise seeds select specific takes. Different inference platforms can produce
 
 The [overhead crossing](https://www.youtube.com/watch?v=26F_EcacVPU) informed spacing using its preview frames. Frame sequences from [a closer crossing](https://www.pexels.com/video/19329367/), [a sidewalk](https://www.pexels.com/video/15202165/) and [pedestrians at a station](https://www.pexels.com/video/19751858/) informed toe-off, carrying posture and street timing. The style names describe the selected takes and hand-tuned parameters. No motion measurements were extracted from those videos.
 
-The street uses two looping routes on flat ground. Passing, watch checks, glances and stops use local procedural rules. The crowd shares eight base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
+The street uses two looping routes on flat ground. Passing, glances and stops use local procedural rules. The crowd shares eight base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
 
 ## Verification
 
-`npm test` checks repeatable generation, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It also checks deformed shoes against the ground, four stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.
+`npm test` checks repeatable generation, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It also checks deformed shoes against the ground, three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.

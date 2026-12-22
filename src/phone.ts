@@ -1,10 +1,26 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
+import type { Person } from './identity'
+
+export const phoneHeight = 0.157
+
+// The stitching and the insertion target share the same pelvis-local seam.
+export function pocketSeam(p: Person, side: number) {
+  const k = p.scale
+  const seat = (p.hip + 0.095 * k) * (0.69 + 0.31 * p.size)
+  const d = k * (0.66 + 0.34 * p.size)
+  return [
+    new T.Vector3(side * seat * 0.68, 0.089 * k, 0.085 * d),
+    new T.Vector3(side * seat * 0.94, 0.014 * k, 0.051 * d),
+    new T.Vector3(side * seat * 1.012, -0.039 * k, 0.022 * d),
+  ]
+}
+
 // The screen faces the reader (-Z). Build it only when a phone first appears.
 export function handset() {
   const shell = new T.Mesh(
-    new RoundedBoxGeometry(0.079, 0.157, 0.012, 3, 0.006),
+    new RoundedBoxGeometry(0.079, phoneHeight, 0.012, 3, 0.006),
     new T.MeshStandardMaterial({ color: 0x242936, roughness: 0.42 }),
   )
   const camera = new T.Mesh(
@@ -39,8 +55,14 @@ export function handset() {
   display.rotation.y = Math.PI
   display.position.z = -0.0062
   shell.add(camera, display)
+  const plane = new T.Plane()
+  const clips = [plane]
   return {
     mesh: shell,
+    setPocket(clip: T.Plane | null) {
+      if (clip) plane.copy(clip)
+      for (const part of [shell, camera, display]) part.material.clippingPlanes = clip ? clips : null
+    },
     dispose() {
       texture.dispose()
       for (const item of [shell, camera, display]) {

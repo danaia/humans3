@@ -106,8 +106,7 @@ export type HandStyle = (typeof handStyles)[number]
 export const actions = {
   phone: 'Check phone',
   look: 'Stop and look',
-  watch: 'Check watch',
-  pickup: 'Pick up wallet',
+  pickup: 'Pick up phone',
 }
 export type Action = keyof typeof actions
 
@@ -295,9 +294,7 @@ export class Walker {
         ? 4.6 + this.p.patience * 1.8
         : this.action === 'pickup'
           ? 3.54
-          : this.action === 'watch'
-            ? 2.15
-            : 2.65) *
+          : 2.65) *
       (1.1 - 0.19 * this.p.agility)
     )
   }
@@ -749,13 +746,7 @@ export class Walker {
       const choice = noise(this.count, this.p.seed + 326)
       const droppedObject = (this.id === 1 && this.time < 3) || choice > 0.93
       const rush = 0.65 * (1 - this.p.patience) - 0.35 * this.p.attention
-      const event = droppedObject
-        ? 'pickup'
-        : choice < -0.43
-          ? 'phone'
-          : choice + rush > 0.22
-            ? 'watch'
-            : 'look'
+      const event = droppedObject ? 'pickup' : choice < -0.43 || choice + rush > 0.22 ? 'phone' : 'look'
       // Finish the bend before choosing to stop, so the inside line stays open.
       const crowded = others.some(
         (o) => o !== this && o.dir === this.dir && o.now.pos.distanceToSquared(this.now.pos) < 1.6,
