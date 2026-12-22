@@ -407,23 +407,26 @@ async function start() {
     option.onclick = () => {
       const subject = direct(key)
       if (subject) {
-        view('Follow', subject.id)
-        if (key === 'pass') {
+        // Keep a chosen close-up while directing a reaction. All other
+        // views frame the interaction and the footwork together.
+        const portrait = mode === 'Portrait'
+        if (!portrait || subject.id !== follow) view(portrait ? 'Portrait' : 'Follow', subject.id)
+        if (!portrait && key === 'pass') {
           distance = 5.52
           pitch = 0.54
           angle = -0.81
         }
-        if (key === 'around') {
+        if (!portrait && key === 'around') {
           pitch = 0.42
           angle = -1.1
           distance = 5.78
         }
-        if (key === 'phone') {
+        if (!portrait && key === 'phone') {
           pitch = 0.19
           angle = -0.65
           distance = 4.35
         }
-        if (key === 'pickup') {
+        if (!portrait && key === 'pickup') {
           pitch = 0.29
           angle = -1.16
           distance = 4.66

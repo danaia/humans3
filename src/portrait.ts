@@ -1,10 +1,39 @@
 import * as T from 'three'
-import { chin, clamp, crown, drift, mix, seededRandom, smooth, type Person } from './identity'
+import { chin, clamp, crown, drift, mix, noise, seededRandom, smooth, type Person } from './identity'
 import { groom } from './hair'
 import { indexLevels, installLevels } from './lod'
 import type { Pose } from './walk'
 
 const phi = (1 + Math.sqrt(5)) / 2
+
+// The five fields follow tools/bake_heads.mjs. All identities share these
+// signed byte buffers, including the change in lighting over a raised cheek.
+const actions = ['smile', 'press', 'lift', 'knit', 'jaw'] as const
+function muscles(template: Int16Array, triangles: Uint16Array, fields: Int8Array[]) {
+  const rest = Float32Array.from(
+    { length: fields[0].length },
+    (_, i) => template[10 * Math.floor(i / 3) + (i % 3)],
+  )
+  const geo = new T.BufferGeometry()
+  geo.setIndex(new T.BufferAttribute(triangles, 1))
+  const xyz = new T.BufferAttribute(rest.slice(), 3)
+  geo.setAttribute('position', xyz)
+  geo.computeVertexNormals()
+  const normal = geo.getAttribute('normal').array
+  const original = normal.slice()
+  const attributes: Record<string, T.BufferAttribute> = {}
+  actions.forEach((name, i) => {
+    const delta = fields[i]
+    // Linearize at half strength. A packed unit is ten template units.
+    for (let j = 0; j < rest.length; j++) xyz.array[j] = rest[j] + 5 * delta[j]
+    geo.computeVertexNormals()
+    const change = Int8Array.from(normal, (n, j) => Math.round(127 * clamp(n - original[j], -1, 1)))
+    attributes[name] = new T.BufferAttribute(delta, 3)
+    attributes[name + 'Normal'] = new T.BufferAttribute(change, 3, true)
+  })
+  geo.dispose()
+  return attributes
+}
 
 // Humans 2 stores positions in centimetres. Keep the common topology and
 // delta fields shared across all eight fits. See tools/bake_heads.mjs.
@@ -37,8 +66,14 @@ export function unpack(buffer: ArrayBuffer) {
       return indices
     }),
   ])
+  const fields = actions.map(() => {
+    const delta = new Int8Array(buffer, offset, 3 * vertices)
+    offset += delta.byteLength
+    return delta
+  })
   if (offset !== buffer.byteLength) throw Error('Unexpected portrait data')
-  return { triangles, levels, template, skinCount, vertices, faces, roots, steps, guides }
+  const expressions = muscles(template, triangles, fields)
+  return { triangles, levels, template, skinCount, vertices, faces, roots, steps, guides, expressions }
 }
 export type Models = ReturnType<typeof unpack>
 
@@ -93,11 +128,28 @@ export function dimensions(p: Person, data: Models) {
   return { sx, sy, sz, cy, cz: -1650 * sz, nape }
 }
 
+// Only the weights change each frame. Neither the shadow pass nor the CPU
+// needs to deform the full face to animate the expression.
+const muscleInputs = `
+attribute vec3 smile, press, lift, knit, jaw;
+attribute vec3 smileNormal, pressNormal, liftNormal, knitNormal, jawNormal;
+uniform vec4 expression;
+uniform vec3 muscleUnit;
+uniform vec2 jawBias;
+`
+const activate = `
+float side = jawBias.y * clamp(chart.x * .45, -1., 1.);
+vec4 w = expression * vec4(1.+side, 1.-side, 1.-side, 1.+side);
+vec3 offset = w.x*smile + w.y*press + w.z*lift + w.w*knit + jawBias.x*jaw;
+objectNormal += 2.*(w.x*smileNormal + w.y*pressNormal + w.z*liftNormal +
+  w.w*knitNormal + jawBias.x*jawNormal);
+`
+
 // Retain the street's lights, fog and cast shadows. The packed coordinates
 // describe the skin projection and the local chart of each moving iris.
 const surface = `
 uniform vec3 skinTone, hairTone, irisTone;
-uniform vec2 aim;
+uniform vec3 aim;
 uniform float beard;
 float grain(vec3 p){
  vec3 a=fract(p*.1031);
@@ -108,7 +160,7 @@ float bell(vec2 p){return exp(-dot(p,p));}
 
 varying vec4 field, guide;
 vec3 eyes(vec2 xy){
- vec2 d=xy-aim;
+ vec2 d=xy-aim.xy+vec2(sign(guide.x)*aim.z,0.);
  float r=length(d);
  float grain=fract(sin(floor(atan(d.y,d.x)*98.0))*1738.7);
  float ring=1.0-smoothstep(.76,1.,r);
@@ -182,6 +234,7 @@ export function portrait(p: Person, atlas: Atlas) {
       cheek * cheekbone -
       nape(shape[b + 1], shape[b + 2])
     if (i >= skinCount) {
+      chart[4 * i] = x
       uv.set([(x - 3.16 * Math.sign(x)) / 0.61, (y - 3.515) / 0.61], 2 * i)
       field[4 * i + 3] = -1
       continue
@@ -222,10 +275,13 @@ export function portrait(p: Person, atlas: Atlas) {
   geo.setAttribute('uv', new T.BufferAttribute(uv, 2))
   geo.setAttribute('chart', new T.BufferAttribute(chart, 4))
   geo.setAttribute('features', new T.BufferAttribute(field, 4))
+  for (const [name, attribute] of Object.entries(data.expressions)) geo.setAttribute(name, attribute)
   geo.morphAttributes.position = [new T.BufferAttribute(delta, 3)]
   geo.morphTargetsRelative = true
   geo.computeVertexNormals()
-  const aim = new T.Vector2()
+  const aim = new T.Vector3()
+  const expression = new T.Vector4(0, 0, 0, 0)
+  const jawBias = new T.Vector2()
   const iris = ['#663717', '#562b18', '#778268', '#3d291c', '#60402b', '#547888', '#452a19', '#6c8893'][
     p.face
   ]
@@ -237,10 +293,17 @@ export function portrait(p: Person, atlas: Atlas) {
       hairTone: { value: new T.Color(p.hair) },
       irisTone: { value: new T.Color(iris) },
       aim: { value: aim },
+      expression: { value: expression },
+      jawBias: { value: jawBias },
+      muscleUnit: { value: new T.Vector3(sx, sy, sz).multiplyScalar(10) },
     })
     s.vertexShader =
+      muscleInputs +
       'attribute vec4 features,chart; varying vec4 field, guide;\n' +
-      s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nfield=features; guide=chart;')
+      s.vertexShader
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nfield=features; guide=chart;')
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + activate)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += offset * muscleUnit;')
     s.fragmentShader = s.fragmentShader
       .replace('void main() {', surface + '\nvoid main() {')
       .replace('#include <map_fragment>', 'diffuseColor.rgb=complexion();')
@@ -266,14 +329,40 @@ export function portrait(p: Person, atlas: Atlas) {
     const cycle = t / interval + p.phase
     const blinkTime = (cycle % 1) * interval - 0.42 - 0.63 * (1 + drift(Math.floor(cycle), p.seed + 414))
     const blink = smooth(0, 0.068, blinkTime) * smooth(0.206, 0.084, blinkTime)
-    mesh.morphTargetInfluences![0] = mix(hood + 0.14 * a.reading, 1, blink)
-    aim.set(0.37 * a.glance + 0.085 * drift(t * 3, p.seed), -0.054 + 0.05 * drift(t * 2, p.seed + 109))
-    if (a.phone && a.reading > 0) {
-      direction.subVectors(a.phone.position, a.head).applyQuaternion(inverse.copy(a.headQ).invert())
+    const f = a.face
+    expression.set(f.smile, f.press, f.lift, f.knit)
+    jawBias.set(f.jaw, f.bias)
+    aim.set(
+      1.92 * Math.sin(a.eyeYaw) + 0.036 * drift(t * 4.3, p.seed),
+      -0.054 + 1.86 * Math.sin(a.eyePitch) + 0.03 * drift(t * 3.1, p.seed + 109),
+      0,
+    )
+    if (a.phone && a.handsetFocus > 0) {
+      // Read small patches of the screen. Each fixation is held in phone
+      // space while the hand moves and the eyes converge at close range.
+      const beat = t * (2.1 + p.phase) + p.phase
+      const line = Math.floor(beat)
+      const across = mix(
+        noise(line, p.seed + 564),
+        noise(line + 1, p.seed + 564),
+        smooth(0.8, 1, beat - line),
+      )
+      direction
+        .set(0.022 * across, 0.034 * drift(t * 1.2, p.seed + 565), 0)
+        .multiplyScalar(a.reading)
+        .applyQuaternion(a.phone.rotation)
+        .add(a.phone.position)
+        .sub(a.head)
+        .applyQuaternion(inverse.copy(a.headQ).invert())
       const d = Math.max(0.17, direction.z - 0.078)
-      aim.x = mix(aim.x, clamp((direction.x / d) * 2.1, -0.92, 0.92), a.reading)
-      aim.y = mix(aim.y, clamp(((direction.y - 0.013) / d) * 2.1, -0.6, 0.5), a.reading)
+      aim.x = mix(aim.x, clamp((direction.x / d) * 2.1, -0.85, 0.85), a.handsetFocus)
+      aim.y = mix(aim.y, clamp(((direction.y - 0.013) / d) * 2.1, -0.61, 0.5), a.handsetFocus)
+      aim.z = Math.min(0.15, 0.058 / d) * a.handsetFocus
     }
+    aim.x = clamp(aim.x, -0.88, 0.88)
+    aim.y = clamp(aim.y, -0.61, 0.5)
+    const lid = clamp(hood - 0.19 * aim.y + 0.045 * a.reading, 0, 0.4)
+    mesh.morphTargetInfluences![0] = mix(lid, 1, blink)
     hair.update(a)
   }
   return {

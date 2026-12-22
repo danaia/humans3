@@ -268,26 +268,42 @@ export function pose(w: Walker) {
       smoothMax(0, offset.y - maxY, 0.02) * smooth(0.33, 0.46, g.u) * smooth(0.635, 0.51, g.u)
     for (const point of [pelvis, spine, chest]) point.y -= correction
   }
-  const glance = slow(25, 0.4)
   const read = g.raised * (1 - g.lookUp)
-  const attention = 1 - Math.max(bend, read, Math.abs(scan))
-  const headQ = rot(
-    yaw +
-      0.48 * headLead +
-      motion.look * drive +
-      0.036 * slow(16) +
-      0.92 * scan -
-      0.12 * read -
-      0.18 * bend +
-      attention * (w.gaze + 0.68 * glance * smooth(0.31, 0.73, Math.abs(glance)) * (1 - Math.abs(w.caution))),
+  const pickup =
+    w.action === 'pickup' && !next.move
+      ? w.actionTime < 0 && now.move
+        ? smooth(0, 0.88, u)
+        : smooth(0.94, 0.69, g.u)
+      : 0
+  const face = w.attention.face(t, read, pickup, scan)
+  const freeLook = 1 - Math.max(bend, pickup, read, Math.abs(scan))
+  const turnHead =
+    motion.look * drive +
+    0.026 * slow(16) +
+    0.92 * scan -
+    0.12 * read -
+    0.18 * bend +
+    freeLook * w.attention.headYaw
+  const nod =
     p.gaze +
-      motion.nod * drive +
-      0.042 * slow(17, 0.35) +
-      read * 0.69 +
-      attention * w.glanceDown +
-      bend * (0.53 + pitch * 0.6),
-    sway * 0.28 + 0.027 * slow(18, 0.43),
-  )
+    motion.nod * drive +
+    0.027 * slow(17, 0.35) +
+    read * 0.69 +
+    freeLook * w.attention.headDown +
+    bend * (0.53 + pitch * 0.6) +
+    0.38 * pickup * (1 - bend) +
+    face.nod
+  const headQ = rot(yaw + turnHead, nod, sway * 0.28 + 0.027 * slow(18, 0.43))
+  // Residual gaze is relative to the rotating skull. As the head catches
+  // up, the irises recenter instead of adding the same turn twice.
+  const eyeYaw = freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
+  const eyePitch =
+    nod -
+    p.gaze -
+    freeLook * w.attention.down -
+    bend * (0.53 + pitch * 0.6) -
+    0.69 * read -
+    0.38 * pickup * (1 - bend)
   // The base of the neck follows the upper back. The upper cervical
   // segment shares the turn with the head, keeping the gaze independent
   // of the chest and carrying the chin forward when looking down.
@@ -434,7 +450,10 @@ export function pose(w: Walker) {
   }
   return {
     time: t,
-    glance: w.gaze + scan + 0.48 * headLead,
+    face,
+    eyeYaw,
+    eyePitch,
+    handsetFocus: Math.max(read, pickup),
     reading: read,
     swing: wave,
     energy,

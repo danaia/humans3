@@ -10,6 +10,14 @@ const bytes = readFileSync(new URL('../public/heads.bin', import.meta.url))
 const data = unpack(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
 const atlas = { data, map: new Texture(), tones: data.faces.map(() => new Color()) }
 assert.ok(data.triangles.every((i) => i < data.vertices))
+for (const name of ['smile', 'press', 'lift', 'knit', 'jaw']) {
+  for (const field of [name, name + 'Normal']) {
+    const attr = data.expressions[field]
+    assert.equal(attr.count, data.vertices)
+    assert.ok(attr.array.subarray(0, 3 * data.skinCount).some(Boolean), field + ' is empty')
+    assert.ok(!attr.array.subarray(3 * data.skinCount).some(Boolean), field + ' deforms an eyeball')
+  }
+}
 const golden = (1 + Math.sqrt(5)) / 2
 const ratios = []
 let attachments = 0
@@ -27,6 +35,9 @@ for (const seed of [1, 3]) {
     assert.ok((width - measured) * (width - height / golden) < 0)
     ratios.push(height / width)
     const head = portrait(p, atlas)
+    for (const [name, attr] of Object.entries(data.expressions)) {
+      assert.equal(head.mesh.geometry.getAttribute(name), attr, 'Expression buffer should be shared')
+    }
     const hair = head.mesh.children[0].geometry
     const points = hair.attributes.position
     for (const geo of [hair, head.mesh.geometry]) {
@@ -58,6 +69,33 @@ for (const seed of [1, 3]) {
     head.dispose()
   }
 }
+// Test the weights sent to the shader as a sidewalk reader checks the
+// phone, then looks up. The eyes should converge only on the near target.
+const reader = population(1)[18]
+const head = portrait(reader.p, atlas)
+const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' }
+head.mesh.material.onBeforeCompile(shader)
+const { aim, expression, jawBias } = shader.uniforms
+const fixations = []
+let lookedUp = false
+for (let i = 0; i < 16 * 120; i++) {
+  reader.tick(1 / 120, [])
+  if (i % 4) continue
+  const frame = pose(reader)
+  head.update(frame)
+  const { smile, press, lift, knit, jaw, bias } = frame.face
+  assert.deepEqual(expression.value.toArray(), [smile, press, lift, knit])
+  assert.deepEqual(jawBias.value.toArray(), [jaw, bias])
+  if (frame.reading > 0.99) {
+    assert.ok(aim.value.z > 0.06)
+    fixations.push(aim.value.x)
+  } else if (!frame.reading) {
+    assert.equal(aim.value.z, 0)
+    lookedUp = true
+  }
+}
+assert.ok(lookedUp && Math.max(...fixations) - Math.min(...fixations) > 0.025)
+head.dispose()
 atlas.map.dispose()
 assert.ok(Math.max(...ratios) - Math.min(...ratios) > 0.06)
 console.log({ portraits: ratios.length, attachments })

@@ -1,5 +1,5 @@
 // Run with Node 22 and the existing Humans 2 studio installed next door.
-// Only the fitted surface, blink and guide paths ship with the crowd.
+// Only the fitted surface, expression deltas and guide paths ship with the crowd.
 import { createServer } from 'vite'
 import { mkdtemp, rm, writeFile, copyFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -29,7 +29,7 @@ try {
   await page.goto(server.resolvedUrls.local[0] + 'fit')
   await page.addScriptTag({ path: join(root, 'node_modules/delaunator/delaunator.min.js') })
   const encoded = await page.evaluate(bake)
-  const base = Buffer.from(encoded, 'base64')
+  const base = Buffer.from(encoded.heads, 'base64')
   // Simplify the common topology once. Each fit can still use its own
   // positions, normal field, UVs and eyelid morph at every distance.
   await simplify.ready
@@ -45,7 +45,12 @@ try {
     return Buffer.from(Uint16Array.from(result).buffer)
   })
   const sizes = Uint32Array.from(levels, (level) => level.length / 2)
-  const bytes = Buffer.concat([base, Buffer.from(sizes.buffer), ...levels])
+  const bytes = Buffer.concat([
+    base,
+    Buffer.from(sizes.buffer),
+    ...levels,
+    Buffer.from(encoded.muscles, 'base64'),
+  ])
   await writeFile(join(out, 'heads.bin'), bytes)
   for (const notice of ['ICT-LICENSE.txt', 'HAIR-SHADER-LICENSE.txt'])
     await copyFile(join(root, 'public', notice), join(out, notice))
@@ -225,10 +230,40 @@ async function bake() {
       }
     blocks.push(Int16Array.from(tracks, fixed))
   }
-  let raw = ''
-  for (const block of blocks) {
-    const bytes = new Uint8Array(block.buffer)
-    for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  // Group the paired actions used in Humans 2's faceRig into independent
+  // regions. Sample the same vertices as the fitted skin, never the eyeballs.
+  function muscle(pairs, center = {}) {
+    const actions = { ...center }
+    for (const [key, value] of Object.entries(pairs)) Object.assign(actions, both(key, value))
+    for (const key of Object.keys(actions)) if (!b.arrays[key]) throw Error('Unknown action ' + key)
+    delta.fill(0)
+    b.pose(delta, actions, delta)
+    const movement = b.subdivide(delta)
+    // Template units are cm. Store signed offsets in tenths of a millimeter.
+    const packed = new Int8Array(ids.length * 3)
+    for (let k = 0; k < skinCount; k++) {
+      for (let axis = 0; axis < 3; axis++) {
+        const value = Math.round(100 * movement[3 * ids[k] + axis])
+        if (Math.abs(value) > 127) throw Error('Expression outside packed range ' + value)
+        packed[3 * k + axis] = value
+      }
+    }
+    return packed
   }
-  return btoa(raw)
+  const muscles = [
+    muscle({ mouthSmile: 0.95, cheekSquint: 0.44, mouthDimple: 0.23, eyeSquint: 0.16 }),
+    muscle({ mouthPress: 0.8, mouthFrown: 0.52 }, { mouthRollLower: 0.12 }),
+    muscle({ browInnerUp: 0.64, browOuterUp: 0.86, eyeWide: 0.32 }),
+    muscle({ browDown: 0.85, eyeSquint: 0.56, cheekSquint: 0.12 }),
+    muscle({}, { jawOpen: 0.32, mouthClose: 0.18, mouthFunnel: 0.16 }),
+  ]
+  function encode(fields) {
+    let raw = ''
+    for (const block of fields) {
+      const bytes = new Uint8Array(block.buffer)
+      for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
+    }
+    return btoa(raw)
+  }
+  return { heads: encode(blocks), muscles: encode(muscles) }
 }

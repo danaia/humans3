@@ -1,6 +1,7 @@
 import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
 import { Motion } from './motion'
+import { Attention } from './attention'
 
 const { sin, cos, PI: pi } = Math
 const forward = (yaw: number) => new V(sin(yaw), 0, cos(yaw))
@@ -160,11 +161,11 @@ export class Walker {
   private passSide = 0
   private steppingOut = 0
   private scanAt = 0
-  private lookGoal = 0
+  readonly attention: Attention
   private closeGoal = 0
-  gaze = 0
-  private downGoal = 0
-  glanceDown = 0
+  get gaze() {
+    return this.attention.yaw
+  }
   caution = 0
   // Keep separate clearances for the two arms. A person can be threading
   // a gap with someone close on each side, even while looking at just one.
@@ -179,6 +180,7 @@ export class Walker {
   ) {
     this.original = p.style
     this.motion = new Motion(p)
+    this.attention = new Attention(p)
     this.target = { ...p }
     this.station = sidewalk[id - starts.length]
     const [x, back, outer] = starts[id] ?? [0, 0, 1]
@@ -328,13 +330,35 @@ export class Walker {
     return wrap(there - at(this), 2 * half)
   }
 
+  // Follow the accepted step, then look through the next bend or lane
+  // change. Sampling the route is read-only: never plan a speculative step.
+  private preview(pos: V, yaw: number) {
+    if (this.station || !this.next.move) return 0
+    const { now, next, radius, dir, p } = this
+    const r = radius + next.off
+    const at = remapDistance(mix(now.d, next.d, this.phase), radius, r)
+    const stride = p.step * mix(0.56, 1, clamp(next.move))
+    const bearing = (steps: number) => {
+      const off = next.off + (next.off - now.off) * Math.min(steps - 1 + this.phase, 1.25)
+      const d = remapDistance(at + steps * stride, r, radius)
+      const point = route(d, radius, dir, off).pos.sub(pos)
+      return clamp(delta(yaw, Math.atan2(point.x, point.z)), -0.74, 0.74)
+    }
+    return mix(bearing(1.45), bearing(2.9 + p.attention), 0.54)
+  }
+
   private notice(others: Walker[]) {
     const { pos, yaw } = this.center
     const ahead = forward(yaw)
     const lateral = across(yaw)
-    let best = 0
+    let best = 0,
+      id = -1,
+      interest = 0,
+      bearing = 0,
+      down = 0,
+      risk = 0
     this.armGoal.fill(0)
-    this.downGoal = this.lookGoal = this.closeGoal = 0
+    this.closeGoal = 0
     if (this.peer && (this.time > this.until || this.gap(this.peer) < -1.05)) this.endPass()
     for (const other of others) {
       if (other === this || pos.distanceToSquared(other.now.pos) > 24) continue
@@ -347,22 +371,49 @@ export class Walker {
       const v = forward(target.yaw).multiplyScalar(other.speed).addScaledVector(ahead, -this.speed)
       const eta = clamp(-relative.dot(v) / (v.lengthSq() + 0.001), 0, 1.35)
       const range = relative.length()
+      const closing = -relative.dot(v) / Math.max(0.1, range)
       const miss = relative.addScaledVector(v, eta).length()
       const arm = side < 0 ? 0 : 1
       const proximity =
         smooth(1.28, 0.71, Math.min(range, miss + 0.54 * eta)) * smooth(0.16, 0.46, Math.abs(side))
       this.armGoal[arm] = Math.max(this.armGoal[arm], proximity)
       const urgency = smooth(1.62, 0.67, miss) * smooth(1.35, 0, eta)
-      const interest =
-        (other === this.peer ? 1 : urgency + this.p.attention * 0.26) * smooth(3.6, 0.75, range)
-      if (interest > best) {
-        best = interest
-        this.downGoal = other.action === 'pickup' && other.actionTime > 0 ? 0.39 * interest : 0
-        this.lookGoal = clamp(Math.atan2(side, Math.max(0.35, aheadBy)), -0.85, 0.85) * interest
+      // Notice a crossing trajectory before shoulders have to move. Prefer
+      // the current fixation until another person clearly needs attention.
+      const aheadWeight = smooth(-0.35, 0.35, aheadBy)
+      const approaching = smooth(-0.15, 0.74, closing)
+      const crossing = other === this.peer ? 1 : smooth(1.48, 0.66, miss) * (0.22 + 0.78 * approaching)
+      const threat = crossing * smooth(3.9, 0.9, range) * aheadWeight
+      risk = Math.max(risk, threat)
+      const nearby = smooth(3.2, 0.84, range) * aheadWeight
+      const involved = other === this.peer || other === this.passing
+      const score =
+        clamp(threat + nearby * (0.24 * this.p.attention + (other === this.passing ? 0.29 : 0))) *
+        (involved ? 1 : 0.53 + 0.21 * this.p.attention)
+      const priority = score * (other.id === this.attention.watching ? 1.24 : 1)
+      if (priority > best) {
+        best = priority
+        id = other.id
+        // Return to the free lane as the other person draws level.
+        interest = score * (0.42 + 0.58 * smooth(-0.05, 0.7, aheadBy))
+        const lead = Math.min(eta, 0.14)
+        bearing = clamp(
+          Math.atan2(side + lead * v.dot(lateral), Math.max(0.32, aheadBy + lead * v.dot(ahead))),
+          -0.84,
+          0.84,
+        )
+        const bend =
+          other.action === 'pickup'
+            ? smooth(0, 0.32, other.actionTime / other.duration) *
+              smooth(0.92, 0.54, other.actionTime / other.duration)
+            : 0
+        const height = this.p.height - other.p.height + 0.85 * bend + (other.station?.seated ? 0.48 : 0)
+        down = clamp(Math.atan2(height, Math.max(0.85, range)), -0.19, 0.56)
       }
       const turn = (other === this.peer ? 1 : urgency) * smooth(1.65, 0.72, range)
       if (turn > Math.abs(this.closeGoal)) this.closeGoal = clamp(side / 0.27, -1, 1) * turn
     }
+    this.attention.notice(this.time, this.preview(pos, yaw), id, interest, bearing, down, risk)
   }
 
   private easeApproach(next: Step, nearby: Walker[]) {
@@ -722,8 +773,7 @@ export class Walker {
       const rate = this.armGoal[i] > this.tuck[i] ? 10 : 5
       this.tuck[i] = mix(this.tuck[i], this.armGoal[i], 1 - Math.exp(-dt * rate))
     }
-    this.glanceDown = mix(this.glanceDown, this.downGoal, 1 - Math.exp(-dt * 5))
-    this.gaze = mix(this.gaze, this.lookGoal, 1 - Math.exp(-dt * 6))
+    this.attention.tick(dt)
     this.caution = mix(
       this.caution,
       this.closeGoal * (1 - 0.88 * Math.min(...this.tuck)),

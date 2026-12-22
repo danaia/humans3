@@ -23,8 +23,13 @@ function takeAt(track: number[][], u: number) {
 
 export function gesture(w: Walker) {
   const u = clamp(w.actionTime / w.duration)
-  const look = w.action === 'look' ? smooth(0, 0.18, u) * smooth(1, 0.77, u) : 0
-  const scan = look * (w.p.phase < 0.5 ? -1 : 1) * mix(1, -0.77, smooth(0.33, 0.63, u))
+  const looking = (t: number) =>
+    smooth(0, 0.18, t) *
+    smooth(1, 0.77, t) *
+    (w.p.phase < 0.5 ? -1 : 1) *
+    mix(1, -0.77, smooth(0.33, 0.63, t))
+  const scan = w.action === 'look' ? looking(u) : 0
+  const eyeScan = w.action === 'look' && w.actionTime >= 0 ? looking(u + 0.11 / w.duration) : 0
   const bend = w.action === 'pickup' ? smooth(0, 0.23, u) * smooth(1, 0.77, u) : 0
   const reach = bend ? takeAt(pickup, u) : null
   const grip = bend ? smooth(0.325, 0.458, u) * smooth(0.615, 0.515, u) : 0
@@ -41,7 +46,22 @@ export function gesture(w: Walker) {
   const scroll =
     raised * smooth(-0.32, 0.24, drift(1.43 * w.time, w.p.seed + 325)) * Math.sin(8.4 * w.time + w.p.seed)
   const lookUp = idle ? smooth(0.63, 0.94, Math.cos(clock * 0.69)) : 0
-  return { u, scan, bend, reach, grip, grasp, slide, carrying, check, reading, raised, scroll, lookUp }
+  return {
+    u,
+    scan,
+    eyeScan,
+    bend,
+    reach,
+    grip,
+    grasp,
+    slide,
+    carrying,
+    check,
+    reading,
+    raised,
+    scroll,
+    lookUp,
+  }
 }
 
 export function twoLink(start: V, end: V, pole: V, upper: number, lower: number) {

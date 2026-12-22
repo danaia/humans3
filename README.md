@@ -13,7 +13,7 @@ npm run dev
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
 - **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
 - Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
-- Choose **Portrait** for a head and shoulders view. Use the arrows to compare people, drag to see their profiles and press period to step through a blink. Zooming in from a full-body view also moves the camera target up to the head.
+- Choose **Portrait** for a head and shoulders view. Use the arrows to compare people, drag to see their profiles and press period to step through a blink. Starting a scenario keeps this close-up. Try **Near miss** at 0.25× to see the eyes lead the head and the brows rise before the walkers pass. Zooming in from a full-body view also moves the camera target up to the head.
 - Choose 0.25× to study foot roll. Playback speed changes the clock for the whole crowd. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
 
 ## Direct a scenario
@@ -54,7 +54,13 @@ The simulation advances in steps of at most 1/120 second and includes the fracti
 
 ## Faces and hair
 
-The local Humans 2 studio fits the eight generated faces in `public/faces.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The eyes blink at separate times across the crowd and follow the phone during reading.
+The local Humans 2 studio fits the eight generated faces in `public/faces.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes, expressions and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker.
+
+During each crowd scan, a walker samples the route about 1½ and 3–4 steps ahead, including the lateral movement of the planned step. If someone is on a crossing path, the walker briefly tracks their predicted position, then looks back into the open lane. The eyes move first and recenter as the head catches up. During a phone check they converge on small patches of the moving screen.
+
+Each walker has a lightweight controller in `src/attention.ts`. Attention, patience and temperament shape the response to a close pass. Someone in a hurry may press their lips, while a more relaxed walker may give a small nod or smile as the way clears. Seeded variation adds quieter expressions between encounters. The controller runs on the simulation clock and needs no model server.
+
+Five sets of facial movements adapted from `humans2/src/faceRig.ts` animate the cheeks and smile, lip tension, raised brows, brow furrow and jaw. All walkers share the packed mesh offsets and changes to surface normals at every detail level. The GPU blends them using each walker's current expression weights, with independent timing for blinks.
 
 Chin-to-crown height divided by cheek width uses the golden ratio as an artistic guide. The fit contributes 72% of the width and height divided by φ contributes 28%. These weights are a design choice. A [review of facial proportions](https://pubmed.ncbi.nlm.nih.gov/38228978/) found no universal ideal ratio. The measured height of the head, the person's build and the fitted facial landmarks still vary.
 
@@ -96,4 +102,4 @@ The street uses two looping routes on flat ground. Passing, glances and stops us
 
 ## Verification
 
-`npm test` checks repeatable generation, head proportions, blink timing, hair roots, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It verifies detail transitions, culling bounds, shadow rendering ranges and ground contact for the rendered shoes at all four detail levels. It also checks three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.
+`npm test` checks repeatable generation, head proportions, blink timing, hair roots, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It checks gaze before turns, eye and head timing, reactions to close passes, phone tracking and shared expression buffers. It verifies detail transitions, culling bounds, shadow rendering ranges and ground contact for the rendered shoes at all four detail levels. It also checks three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.
