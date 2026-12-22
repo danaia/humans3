@@ -38,6 +38,9 @@ const el = (id: string) => document.getElementById(id)!
 const canvas = el('view') as HTMLCanvasElement
 const dialog = document.querySelector('dialog')!
 const hint = el('hint')
+const defaultSpeed = 0.875
+const speedLabel = el('speed').querySelector('span')!
+speedLabel.textContent = defaultSpeed + '×'
 const icon = (node: Parameters<typeof createElement>[0]) => createElement(node, { 'aria-hidden': 'true' })
 el('scenario').prepend(icon(Footprints))
 el('scenario').append(icon(ChevronDown))
@@ -69,7 +72,7 @@ async function start() {
     skeleton = false,
     automatic = true,
     encounterAt = 8,
-    speed = 1
+    speed = defaultSpeed
   let walkers: Walker[] = [],
     actors: ReturnType<typeof actor>[] = []
   const look = new T.Vector3()
@@ -368,11 +371,11 @@ async function start() {
   menu(
     'speed',
     'rates',
-    ['0.25×', '0.5×', '0.75×', '1×', '1.5×', '2×'],
+    [0.25, 0.5, 0.75, defaultSpeed, 1, 1.5, 2].map((rate) => rate + '×'),
     () => speed + '×',
     (s) => {
       speed = parseFloat(s)
-      el('speed').querySelector('span')!.textContent = s
+      speedLabel.textContent = s
     },
   )
   menu(

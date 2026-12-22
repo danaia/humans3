@@ -247,6 +247,11 @@ export function pose(w: Walker) {
     const hold = smooth(0, p.support + 0.04, u) * smooth(0.83, p.support + 0.04, u)
     y -= gather * hold * smoothMax(0, y - height, 0.012)
   }
+  // As the heel lands, both feet constrain the pelvis. Narrow the soft
+  // reach margin so the leading knee can extend, then ease it back as
+  // weight settles onto that leg. Keep the extra flex on short steps.
+  const landing = cos(wave) ** 2 * smooth(0.35, 1, drive)
+  const margin = mix(0.026 - 0.008 * landing, 0.009, rest)
   // Both legs start from the same reference pelvis. Share each reach
   // correction between the swinging ankle and the supporting hip.
   let drop = 0
@@ -259,7 +264,7 @@ export function pose(w: Walker) {
     const target = foot.flex * mix(0.55 * drive, 0.89 * foot.swing, foot.free)
     const folded = 2 * p.thigh * p.shin * (1 - cos(Math.hypot(0.085, target)))
     const limit = Math.sqrt(Math.max(0, span - folded)) - offset.y
-    const correction = smoothMax(0, y - limit, mix(0.026, 0.009, rest))
+    const correction = smoothMax(0, y - limit, margin)
     const lift = foot.free * correction
     // A smooth upper bound avoids switching abruptly between legs.
     drop = Math.hypot(drop, correction - lift)

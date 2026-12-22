@@ -16,7 +16,7 @@ npm run dev
 - Choose **Phone view** for a close-up of the screen. Use the arrows to cycle through the three sidewalk readers. At 0.25× speed you can see the thumb lift while the conversation glides to a stop.
 - Choose **Portrait** for a head and shoulders view. Use the arrows to compare people, drag to see their profiles and press period to step through a blink. Starting a scenario keeps this close-up. Try **Near miss** at 0.25× to see the eyes lead the head and the brows rise before the walkers pass. Zooming in from a full-body view also moves the camera target up to the head.
 - With the opening cast, watch **02** and **15** exchange a glance and a smile in the first two seconds. Follow **07** at about seven seconds to see a frown build during a forced wait. Leave automatic events on for these examples.
-- Choose 0.25× to study foot roll. Playback speed changes the clock for the whole crowd. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
+- Playback starts at **0.875×**, halfway between 0.75× and 1×. Speed changes the clock for the whole crowd. Choose 0.25× to study foot roll. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
 
 ## Direct a scenario
 

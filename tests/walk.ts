@@ -110,7 +110,7 @@ for (let seed = 1; seed <= 5; seed++) {
 }
 const headRms = Math.sqrt(headEnergy / samples)
 console.log({ strikeDegrees: mean(strike), supportDegrees: mean(support), sway: mean(sway), headRms })
-if (!(mean(strike) < 21 && mean(support) > 6 && mean(support) < 16 && mean(strike) > mean(support)))
+if (!(mean(strike) < 16 && mean(support) > 6 && mean(support) < 16 && mean(strike) > mean(support)))
   throw Error('Lost knee extension or locked the loaded leg')
 if (!(mean(sway) > 0.03 && mean(sway) < 0.07 && headRms < 2.6))
   throw Error('Excessive head acceleration or unnatural weight transfer')

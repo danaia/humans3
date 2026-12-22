@@ -222,7 +222,7 @@ nav i {
   stroke-width: 2.4;
 }
 #speed {
-  min-width: 4.55em;
+  min-width: 6.75em;
 }
 #bones[aria-pressed='true'],
 .selected {
@@ -251,7 +251,8 @@ nav i {
   height: 1.2em;
   width: 1.2em;
 }
-#views {
+#views,
+#rates {
   max-height: calc(100dvh - 100px);
   overflow-y: auto;
 }
@@ -347,7 +348,7 @@ dd {
   }
   #speed {
     gap: 0.4em;
-    min-width: 3.9em;
+    min-width: 6.1em;
   }
   #walker {
     font-size: 0.96em;
