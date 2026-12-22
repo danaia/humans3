@@ -197,8 +197,8 @@ async function start() {
       angle = name === 'Overhead' ? (portrait ? pi / 2 : 0) : portrait ? 0.23 : 0.36
       distance = name === 'Overhead' ? (portrait ? 29 : Math.max(15, 25 / camera.aspect)) : 8.7
     } else if (name === 'Phone view') {
-      pitch = 0.78
-      angle = pi + 0.58
+      pitch = 0.89
+      angle = pi + 0.88
       distance = 0.48
     } else if (name === 'Portrait') {
       pitch = 0.04
@@ -277,6 +277,8 @@ async function start() {
     dest.add(look)
     camera.position.lerp(dest, snap ? 1 : 1 - (1 - close) * Math.exp(-dt * 15))
     camera.lookAt(look)
+    // Look past the right shoulder but keep the thread close to vertical.
+    if (phone) camera.rotateZ(0.48 * Math.sin(angle))
     const line = camera.getWorldDirection(new T.Vector3())
     const focal = focalPixels(camera, canvas.height)
     const origin = camera.position.dot(line)

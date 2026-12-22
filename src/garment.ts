@@ -44,13 +44,15 @@ export function sleeve(
     return [(w + ease) * size, (d + ease) * size]
   }
   const join = (y: number): [number, number, number] => [upper, lower, smooth(arm - 0.08, arm + 0.08, y)]
-  s.surface(24, 16, (a, i) => {
-    const y = mix(length * 1.04, cuff - 0.03, i / 16)
+  // A turned wrist exposes the end of the forearm beside the phone.
+  s.surface(24, 20, (a, i) => {
+    const cap = Math.max(0, 4 - i) * pi / 8
+    const y = mix(length, cuff - 0.03, Math.max(0, i - 4) / 16) + 0.024 * size * sin(cap)
     const [w, d] = widths(y, false)
     return {
-      x: w * sin(a),
+      x: w * cos(cap) * sin(a),
       y: -y,
-      z: d * cos(a),
+      z: d * cos(cap) * cos(a),
       c: tint(skin, mix(0.66, 1, smooth(cuff, cuff + 0.044, y))),
       bind: join(y),
     }

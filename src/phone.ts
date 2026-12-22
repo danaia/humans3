@@ -44,22 +44,35 @@ function box(ctx: CanvasRenderingContext2D, color: string, x: number, y: number,
 let thread: T.CanvasTexture | undefined
 function messages() {
   if (!thread) {
-    const lines = [
-      'Coffee before work?', 'Yes! Where?', 'Meet me by the park', 'The usual place?',
-      'Yep, by the fountain', 'I can grab the coffees', 'Oat latte please', 'You got it',
-      'Just got off the train', 'Which stop?', 'Union Square', 'Almost there then',
-      'Want a bagel too?', 'Sesame if they have it!', 'They do', 'Perfect, thanks',
-      'Where are you?', 'On the corner of 17th', 'I see you!', 'Saving you a seat',
+    const chats = [
+      ['Monday', 'Coffee before work?', 'Yes! Where?', 'Meet me by the park', 'The usual place?',
+        'Yep, by the fountain', 'I can grab the coffees', 'Oat latte please', 'You got it'],
+      ['Tuesday', 'Want a bagel?', 'Sesame if they have it!', 'They do', 'Perfect, thanks',
+        'Just got off the train', 'Which stop?', 'Union Square', 'Almost there then'],
+      ['Wednesday', 'Are you free tonight?', 'After six', 'Jazz in the park?', 'I’m in',
+        'Bring a blanket', 'Good call', 'I’ll bring snacks', 'See you there!'],
+      ['Thursday', 'Lunch?', 'Can we do one?', 'Sure! Pizza?', 'That place on 12th?',
+        'Exactly', 'I’ll meet you outside', 'Here by the window', 'I see you!'],
+      ['Friday', 'Did you get the tickets?', 'Front row!', 'No way', 'We got lucky',
+        'When do doors open?', 'At eight', 'Dinner first?', 'Definitely'],
     ]
-    thread = paint(lines.length * 62, (ctx) => {
-      ctx.font = '20px sans-serif'
-      lines.forEach((line, i) => {
-        const width = Math.ceil(ctx.measureText(line).width) + 36
-        const x = i % 2 ? 346 - width : 14
-        const y = i * 62 + 6
-        box(ctx, i % 2 ? '#146fef' : '#303947', x, y, width, 50, 22)
-        ctx.fillStyle = '#fff'
-        ctx.fillText(line, x + 18, y + 26)
+    const row = 64
+    thread = paint(chats.flat().length * row, (ctx) => {
+      let y = 0
+      chats.forEach(([day, ...lines]) => {
+        ctx.fillStyle = '#aeb7c6'
+        ctx.font = 'bold 16px sans-serif'
+        ctx.fillText(day, 180 - ctx.measureText(day).width / 2, y + row / 2)
+        y += row
+        ctx.font = '21px sans-serif'
+        lines.forEach((line, i) => {
+          const width = Math.ceil(ctx.measureText(line).width) + 36
+          const x = i % 2 ? 346 - width : 14
+          box(ctx, i % 2 ? '#146fef' : '#303947', x, y + 5, width, row - 10, 24)
+          ctx.fillStyle = '#fff'
+          ctx.fillText(line, x + 18, y + row / 2 + 1)
+          y += row
+        })
       })
     })
     thread.wrapT = T.RepeatWrapping
@@ -74,13 +87,13 @@ function bars(seed: number) {
     ctx.fillStyle = 'white'
     ctx.font = 'bold 15px sans-serif'
     ctx.fillText('9:41', 25, 21)
-    for (let i = 0; i < 4; i++) ctx.fillRect(280 + i * 5, 26 - i * 3, 3, -4)
+    for (let i = 0; i < 4; i++) ctx.fillRect(280 + i * 5, 26, 3, -4 - i * 3)
     box(ctx, '#fff', 308, 15, 23, 11, 3)
     box(ctx, '#080a10', 133, 9, 94, 23, 12)
-    box(ctx, '#546ec4', 51, 46, 42, 42, 21)
+    box(ctx, ['#b65965', '#29817c', '#546ec4'][seed % 3], 51, 46, 42, 42, 21)
     ctx.fillStyle = 'white'
     ctx.font = 'bold 20px sans-serif'
-    ctx.fillText(name[0], 65, 68)
+    ctx.fillText(name[0], 72 - ctx.measureText(name[0]).width / 2, 68)
     ctx.fillText(name, 106, 68)
     ctx.fillStyle = '#69afff'
     ctx.font = '36px sans-serif'

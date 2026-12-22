@@ -250,7 +250,7 @@ function checkTarget(w: Walker, g: Gesture, facing: Q, pelvis: V, pelvisQ: Q) {
     .clone()
     .multiply(turn(1, 0, 0, 0.75 + (1 - g.raised) * 0.77))
     .multiply(turn(0, 0, 1, 0.095 + 0.8 * (swipe.pad + 0.019) * swipe.weight))
-  const offset = new V(0.072, 0.055, -0.027).multiplyScalar(k)
+  const offset = new V(0.072, 0.055, -0.030).multiplyScalar(k)
   const edge = w.station ? 0.5 : Math.min(g.u, 1 - g.u)
   const align = smooth(0.3, 0.165, edge)
   const depth = smooth(0.165, 0.07, edge)

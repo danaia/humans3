@@ -13,6 +13,7 @@ npm run dev
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
 - **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
 - Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
+- Choose **Phone view** for a close-up of the screen. Use the arrows to cycle through the three sidewalk readers. At 0.25× speed you can see the thumb lift while the conversation glides to a stop.
 - Choose **Portrait** for a head and shoulders view. Use the arrows to compare people, drag to see their profiles and press period to step through a blink. Starting a scenario keeps this close-up. Try **Near miss** at 0.25× to see the eyes lead the head and the brows rise before the walkers pass. Zooming in from a full-body view also moves the camera target up to the head.
 - With the opening cast, watch **02** and **15** exchange a glance and a smile in the first two seconds. Follow **07** at about seven seconds to see a frown build during a forced wait. Leave automatic events on for these examples.
 - Choose 0.25× to study foot roll. Playback speed changes the clock for the whole crowd. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
@@ -21,7 +22,7 @@ npm run dev
 
 Open **Scenarios** in street view to follow an available pedestrian, or click a person first. Selecting an action resumes playback. The label below the person shows what they are doing.
 
-- **Check phone** slows the walker, draws a phone, tilts the screen toward their eyes and puts it away before they move on.
+- **Check phone** slows the walker, draws a phone, tilts the screen toward their eyes and scrolls through a conversation before they put it away.
 - **Stop and look** settles the walker onto one foot and turns their head and shoulders to scan the street.
 - **Pick up phone** places a phone ahead of the planned stop. The walker plants both feet, crouches, lifts the phone, turns it upright and slides it into their right front pocket.
 - **Near miss** follows two oncoming walkers as they notice each other, shorten their steps and turn their shoulders to pass. The planner prefers the selected walker when a suitable pair is available.
@@ -45,7 +46,9 @@ An untucked hem trails the hip shift. During a free swing, the elbow, wrist and 
 
 For the pickup, Kimodo receives eight timed sets of targets for the two feet and the right hand. The baked take supplies hip motion, spine pitch, shoulder twist and both wrist paths. The browser adapts the crouch depth to the person's reach and solves the elbows and knees against the grip and foot targets. The phone stays flat on the pavement until the fingers close. Its size stays constant as the wrist turns it upright. The pocket opening moves with the pelvis and hides the phone progressively as it slides inside.
 
-For the phone check, ten timed targets guide the feet and right wrist from the hip to reading height and back. The viewer fits this motion to each person's shoulders and arm lengths. The phone follows the palm while the thumb scrolls. The sidewalk readers use the reading portion with individual weight shifts and a separate seated leg pose.
+For the phone check, ten timed targets guide the feet and right wrist from the hip to reading height and back. The viewer fits this motion to each person's shoulders and arm lengths. The sidewalk readers use the reading portion with individual weight shifts and a separate seated leg pose.
+
+The thumb pad and the message thread follow the same drag in phone coordinates. After release, the thread decelerates from the thumb's last speed while the thumb lifts and returns. Readers pause between swipes, sometimes scroll back and hold their place when they glance up. The conversation is a repeating, locally drawn texture. Only its vertical offset changes during playback, so the header and message field stay still.
 
 Each walker looks up to 2.3 seconds ahead to compare openings on either side of the person in front. They spread turns over several short steps, turn the swing foot and shoulders into the curve, and draw in the arm nearest each neighbor. The planner checks the swept shoe path, the space each body needs and the forward reach of someone bending down. If a gap narrows, the walker slows before landing and tries a smaller step before sidestepping or yielding.
 

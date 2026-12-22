@@ -171,7 +171,7 @@ function makeThumb(s: Skin, palm: T.Vector3, side: number, h: number, skin: T.Co
   const b = s.joint(root.clone().add(v(0, -first, 0)))
   const sections = [
     [-54, 0.2, 0.2], [-48, 11, 12], [-38, 15, 16], [-28, 14, 15], [-16, 12, 12],
-    [-8, 11, 11], [-3, 12, 12], [1, 12, 12], [5, 10, 10.4], [9, 9.3, 10],
+    [-8, 10.4, 11], [-3, 12, 12], [1, 12, 12], [5, 10, 10.4], [9, 9.3, 10],
     [14, 9.8, 10.3], [17, 10, 10.6], [22, 9.9, 10.5], [27, 9.4, 9.6],
     [31, 7.9, 8.1], [34, 4.6, 5.3], [35, 0.2, 0.2],
   ]
@@ -281,7 +281,7 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
       const q = handQ.clone().multiply(rot(0, spread, -side * flex))
       const hook = mix(0.18 + 0.67 * curl + 0.55 * texting, index ? 1.32 : 0.52, hold)
       if (hold && phone) {
-        const x = index ? 0.048 * k - finger.first * cos(spread) * cos(flex) : -0.013 * k
+        const x = index ? 0.0483 * k - finger.first * cos(spread) * cos(flex) : -0.013 * k
         const y = index ? -0.055 * k + (index - 1.5) * 0.018 * h : -0.087 * k
         start.lerp(v(x, y, 0.024 * k).applyQuaternion(phone.rotation).add(phone.position), hold)
       }
@@ -302,10 +302,10 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
       // The fleshy centre of the last segment touches the glass. Wrap the
       // knuckle around the case and solve back to the ball of the thumb.
       const m = h / k
-      const angle = 0.46 + 17 * (pad + 0.012)
+      const angle = 0.39 + 14 * (pad + 0.012)
       const axis = v(cos(angle), sin(angle), 0)
-      const joint = v(-0.045 - 0.55 * lift, pad - 0.017 * m * axis.y, glassZ - 0.0105 * m - lift)
-      const base = v(-0.053, -0.034, joint.z)
+      const joint = v(-0.046 - 0.35 * lift, pad - 0.017 * m * axis.y, glassZ - 0.0105 * m - lift)
+      const base = v(-0.0625, -0.034 + 0.31 * (pad + 0.019), joint.z)
       base.z += Math.sqrt((thumb.first / k) ** 2 - base.distanceToSquared(joint))
       const local = handQ.clone().invert().multiply(phone.rotation)
       a.lerp(joint.clone().sub(base).normalize().applyQuaternion(local), weight).normalize()

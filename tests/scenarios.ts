@@ -1,7 +1,8 @@
 import { Line3, Vector3 as V } from 'three'
 import { cast, chin } from '../src/identity'
 import { Walker, closePass, population, walkAround, handStyles } from '../src/crowd'
-import { pocketSeam, phoneHeight } from '../src/phone'
+import { glassZ, pocketSeam, phoneHeight } from '../src/phone'
+import { makePerson } from '../src/person'
 import { pose } from '../src/walk'
 
 const dt = 1 / 120
@@ -90,6 +91,7 @@ for (const w of first) {
     let previous = pose(w)
     let ground: V | undefined
     let depth = Infinity
+    let dragged = 0
     let raised = false,
       seen = false
     for (let n = 0; n < 11 / dt && w.action; n++) {
@@ -101,6 +103,16 @@ for (const w of first) {
       if (device) {
         const k = w.p.scale
         if (device.scale !== k) throw Error('Phone changed size')
+        if (device.swipe) {
+          if (action !== 'phone') throw Error('Scrolling during pickup')
+          const last = previous.phone?.swipe
+          if (last) {
+            const dy = device.swipe.offset - last.offset
+            if (Math.abs(dy) > 1e-8 && (device.clip || u < 0.3 || u > 0.7))
+              throw Error('Scrolling outside the reading interval')
+            if (!device.swipe.lift && !last.lift) dragged += Math.abs(dy)
+          }
+        }
         if (action === 'pickup' && u < 0.49) {
           ground ??= device.position.clone()
           const screen = new V(0, 0, -1).applyQuaternion(device.rotation)
@@ -157,6 +169,7 @@ for (const w of first) {
     }
     if (!seen || w.action || (action === 'pickup' && !raised)) throw Error('Incomplete gesture')
     if (previous.phone) throw Error('Phone not stowed')
+    if (action === 'phone' && dragged < 0.004) throw Error('Skipped the thumb drag')
     if (action === 'pickup' && !ground) throw Error('Missing phone on ground')
     if (action !== 'look' && depth > (-phoneHeight * w.p.scale) / 2)
       throw Error('Phone vanished before insertion')
@@ -167,6 +180,51 @@ for (const w of first) {
 console.log({ grips, error, planted, wristSpeed })
 if (grips < first.length || !(error < 0.001) || !(planted < 0.001) || !(wristSpeed < 3.8))
   throw Error('Grip, contact or arm continuity regression')
+
+// Locate the actual skinned pad once, then follow that vertex in screen
+// space through several drags, releases, return strokes and glances away.
+for (const w of population(1).filter((w) => w.station)) {
+  const person = makePerson(w.p)
+  const mesh = person.mesh
+  const vertices = mesh.geometry.attributes.position
+  const point = new V()
+  let pad = -1, drags = 0, coasts = 0, previousSpeed = 0
+  let last = pose(w).phone!.swipe!
+  for (let n = 0; n < 16 / dt; n++) {
+    w.tick(dt, [])
+    const frame = pose(w)
+    const phone = frame.phone!
+    const swipe = phone.swipe!
+    person.update(frame)
+    mesh.updateMatrixWorld()
+    const inverse = phone.rotation.clone().invert()
+    const locate = (i: number) => mesh.applyBoneTransform(i, point.fromBufferAttribute(vertices, i))
+      .sub(phone.position).applyQuaternion(inverse).divideScalar(phone.scale)
+    for (let i = 0; pad < 0 && i < vertices.count; i++) {
+      const { x, y, z } = locate(i)
+      if (Math.abs(x) < 0.036 && Math.hypot(y - swipe.pad, z - glassZ + swipe.lift) < 1e-5) pad = i
+    }
+    if (pad < 0) throw Error('No thumb pad above the screen')
+    const { y, z } = locate(pad)
+    if (Math.hypot(y - swipe.pad, z - glassZ + swipe.lift) > 0.0001) throw Error('Thumb missed glass')
+    const dy = swipe.offset - last.offset
+    const speed = dy / dt
+    if (Math.abs(speed) > 0.3 || (frame.reading < 0.99 && Math.abs(speed) > 1e-6))
+      throw Error('Scroll jumped or continued while looking away')
+    if (!swipe.lift && !last.lift) {
+      if (Math.abs(y - last.pad - dy) > 1e-6) throw Error('Messages slipped under thumb')
+      drags++
+    } else if (n > 0 && swipe.lift && last.lift && Math.abs(speed) > 1e-6) {
+      if (speed * previousSpeed < 0 || Math.abs(speed) > Math.abs(previousSpeed) + 1e-6)
+        throw Error('Screen followed lifted thumb')
+      coasts++
+    }
+    previousSpeed = speed
+    last = swipe
+  }
+  if (!drags || !coasts) throw Error('Missing drag or momentum')
+  person.dispose()
+}
 
 // A pocket change used to lose the opposite hand on some rigs. Exercise
 // both sides, including transitions from and back to a backpack strap.
