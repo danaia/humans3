@@ -38,9 +38,9 @@ export function street(scene: T.Scene) {
   scene.background = new T.Color(0xffefd9)
   scene.fog = new T.FogExp2(0xffe6cf, 0.021)
   const light = new T.DirectionalLight(0xffe2c0, 2.78)
-  light.position.set(3.2, 8, 3.9)
+  light.position.set(5.6, 14, 6.825)
   light.castShadow = true
-  Object.assign(light.shadow.camera, { left: -9, right: 9, bottom: -8, top: 8, near: 0.1, far: 28 })
+  Object.assign(light.shadow.camera, { left: -12, right: 12, bottom: -11, top: 11, near: 0.1, far: 35 })
   light.shadow.mapSize.set(2048, 2048)
   light.shadow.normalBias = 0.009
   light.shadow.bias = -0.00018
@@ -62,8 +62,10 @@ export function street(scene: T.Scene) {
   }
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, c: string, angle = 0) =>
     add(new T.BoxGeometry(w, h, d), x, y, z, c, angle)
+  const asphalt = pavement(false)
+  const paint = pavement(true)
   function ground(z: number, h: number, crossing: boolean) {
-    const map = pavement(crossing)
+    const map = crossing ? paint : asphalt
     const mesh = new T.Mesh(new T.PlaneGeometry(7, h), new T.MeshStandardMaterial({ map, roughness: 0.95 }))
     mesh.rotation.x = -pi / 2
     mesh.position.z = z
@@ -71,49 +73,73 @@ export function street(scene: T.Scene) {
     scene.add(mesh)
   }
   ground(0, 6.2, true)
-  // Shopfront ledge, just below the seated reader's pelvis.
-  box(-4.88, 0.192, -7.76, 1.57, 0.384, 0.64, '#695949')
-  box(-4.88, 0.404, -7.73, 1.65, 0.042, 0.69, '#baac9a')
+  // Widen the corner plazas and continue the street between the shops.
+  // Each bay owns a disjoint interval of wall, including its awning.
+  box(-6.8, 0.192, -8.61, 1.57, 0.384, 0.64, '#695949')
+  box(-6.8, 0.404, -8.58, 1.65, 0.042, 0.69, '#baac9a')
   const facade = new T.TextureLoader().load('/cafe.jpg')
   facade.colorSpace = T.SRGBColorSpace
-  facade.anisotropy = 4
+  facade.anisotropy = 8
   const wall = new T.MeshLambertMaterial({ map: facade, color: 0xc0c9db })
+  function bay(x: number, z: number, angle: number, width: number, color: string) {
+    const panel = new T.PlaneGeometry(width, 11.2)
+    const uv = panel.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setX(i, 0.5 + (uv.getX(i) - 0.5) * width / 11.2)
+    const shop = new T.Mesh(panel, wall)
+    shop.rotation.y = angle
+    shop.position.set(x, 5.6, z)
+    shop.receiveShadow = true
+    scene.add(shop)
+    const dx = Math.sin(angle), dz = Math.cos(angle)
+    const span = width - 0.84
+    const awning = new T.BoxGeometry(span, 0.095, 1.43).rotateX(0.41)
+    add(awning, x + dx * 0.58, 3.45, z + dz * 0.58, color, angle)
+    box(x + dx * 1.24, 3.08, z + dz * 1.24, span, 0.24, 0.054, color, angle)
+    box(x + dx * 1.27, 3, z + dz * 1.27, span, 0.021, 0.012, '#ccbb9a', angle)
+    for (const side of [-1, 1]) {
+      const end = side * (width / 2 - 0.112)
+      box(x + end * dz, 5.6, z - end * dx, 0.22, 11.2, 0.28, '#a59580', angle)
+    }
+  }
   for (const sign of [-1, 1]) {
-    ground(sign * 11.1, 16, false)
-    box(0, 0.002, sign * 3.68, 6.88, 0.002, 0.13, '#ded4bf')
-    for (let i = 0; i < 36; i++) {
-      for (let k = 0; k < 6; k++) {
-        const z = i - 17.5
+    ground(sign * 3.65, 1.1, false)
+    ground(sign * 5.3, 2.2, true)
+    ground(sign * 21.2, 29.6, false)
+    box(0, 0.002, sign * 6.98, 6.88, 0.002, 0.13, '#ded4bf')
+    for (let i = 0; i < 72; i++) {
+      const z = i - 35.5
+      for (let k = 0; k < (Math.abs(z) < 9 ? 8 : 2); k++) {
         const shade = ['#b5ac9e', '#b7afa4', '#c0b7aa'][Math.floor(rng() * 3)]
         box(sign * (4 + k), -0.065, z, 0.998, 0.129, 0.996, shade)
       }
-      box(sign * 3.56, Math.abs(i - 17.5) < 3.1 ? -0.026 : 0.022, i - 17.5, 0.12, 0.05, 0.992, '#d1c5b2')
+      if (Math.abs(z) > 7)
+        box(sign * 3.56, 0.022, z, 0.12, 0.05, 0.992, '#d1c5b2')
     }
+    const along = (-sign * pi) / 2
+    // Carry the sightline to the opposite side of the next intersection.
+    for (const i of [-1, 0, 1]) {
+      bay(i * 11, sign * 36, sign === 1 ? pi : 0, 11, i ? '#45444c' : '#734332')
+      const h = i === 0 ? 22 : 16
+      box(i * 11, h / 2, sign * 39.1, 10.95, h, 6, '#967567')
+      for (let y = 12.6; y < h; y += 2.8) {
+        for (let j = -2; j <= 2; j++)
+          box(i * 11 + j * 2, y, sign * 36.04, 1.05, 1.68, 0.16, '#46454a')
+      }
+    }
+    for (let i = 0; i < 6; i++)
+      box(0, 0.002, sign * (9.5 + i * 4.5), 0.093, 0.002, 2.1, '#ead6a4')
     for (const side of [-1, 1]) {
-      const a = side === 1 ? 0 : pi
-      const z = -side * 8.15
-      const x = sign * 8.12
-      // Shops around the corner
-      for (const [px, pz, angle] of [
-        [sign * 6.05, z, a],
-        [x, side * 2.1, (-sign * pi) / 2],
-        [sign * 6.05, z * 2.1, a],
-      ]) {
-        const shop = new T.Mesh(new T.PlaneGeometry(12.1, 11.2), wall)
-        shop.rotation.y = angle
-        shop.position.set(px, 5.6, pz)
-        shop.receiveShadow = true
-        scene.add(shop)
-        const awning = new T.BoxGeometry(9.8, 0.095, 1.43).rotateX(0.41)
-        const c = sign === 1 ? '#435149' : '#344342'
-        add(awning, px + Math.sin(angle) * 0.58, 3.45, pz + Math.cos(angle) * 0.58, c, angle)
-        box(px + Math.sin(angle) * 1.24, 3.08, pz + Math.cos(angle) * 1.24, 9.81, 0.24, 0.054, c, angle)
+      const green = sign === 1 ? '#435149' : '#344342'
+      bay(sign * 11.5, side * 4.5, along, 9, side === sign ? green : '#774037')
+      bay(sign * 8.5, side * 9, side === 1 ? pi : 0, 6, '#4c5867')
+      for (const [j, color] of [green, '#79583b', '#423b3c'].entries()) {
+        bay(sign * 5.5, side * (13.5 + 9 * j), along, 9, color)
       }
       const metal = '#28282a'
       const post = (x: number, z: number, y: number, h: number, r: number, b = r, c = metal) =>
         add(new T.CylinderGeometry(r, b, h, 12), x, y, z, c)
       const lx = sign * 3.92,
-        lz = side * 3.43
+        lz = side * 3.72
       post(lx, lz, 1.89, 3.78, 0.045, 0.069)
       post(lx, lz, 0.26, 0.52, 0.091, 0.119)
       post(lx, lz, 0.54, 0.08, 0.107)
@@ -125,12 +151,14 @@ export function street(scene: T.Scene) {
       for (const n of [0, 1]) {
         add(new T.SphereGeometry(0.073, 12, 8), lx - sign * 0.26, 2.76 - 0.22 * n, lz, n ? '#49df9b' : '#421e17')
       }
-      for (let i = 0; i < 5; i++) post(lx, lz + side * (1.1 + i * 1.45), 0.37, 0.74, 0.039, 0.054)
+      for (let i = 0; i < 5; i++) post(lx, side * (7.5 + i * 1.45), 0.37, 0.74, 0.039, 0.054)
       // Short branching street trees. Clustered leaf geometry casts broken shadows.
       for (const [tx, tz] of [
-        [sign * 4.92, side * 4.22],
-        [sign * 2.58, side * 7.18],
-        [sign * 4.8, side * 9.28],
+        [sign * 5.25, side * 7.32],
+        [sign * 10.25, side * 3.45],
+        [sign * 4.6, side * 12.8],
+        [sign * 4.6, side * 20.8],
+        [sign * 4.6, side * 29.4],
       ]) {
         const bark = '#594432'
         post(tx, tz, 1.65, 3.3, 0.1, 0.161, bark)
@@ -139,7 +167,7 @@ export function street(scene: T.Scene) {
           const branch = new T.CylinderGeometry(0.045, 0.098, 2.4, 8).rotateZ(-0.73)
           add(branch, tx + 0.79 * Math.cos(a), 3.41, tz - 0.79 * Math.sin(a), bark, a)
         }
-        for (let j = 0; j < 145; j++) {
+        for (let j = 0; j < (Math.abs(tz) > 10 ? 68 : 145); j++) {
           const a = 2 * pi * rng(),
             r = 2.1 * Math.sqrt(rng())
           const x = tx + r * Math.sin(a),

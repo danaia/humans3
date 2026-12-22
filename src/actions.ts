@@ -161,6 +161,22 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   let palm = facing.clone()
   let weight = pocket
   let close = 0.24
+  if (w.dialogue) {
+    // Open the palms to illustrate size, then bring one wrist up on an
+    // accented syllable. The second hand comes in later and settles first.
+    const { primary, secondary, emphasis, spread } = w.dialogue
+    const beat = emphasis * (right ? 1 : 0.57)
+    const open = right ? spread : 0.75 * spread
+    weight = (right ? primary : secondary) * (1 - 0.7 * tuck)
+    const reach = 0.305 + 0.087 * open - 0.052 * beat
+    const goal = new V(side * (0.125 + 0.143 * open + 0.031 * beat), -0.245 + 0.145 * beat + 0.048 * open, reach)
+    solve(goal.multiplyScalar(k).applyQuaternion(chestQ).add(chest), local(side * 0.44, -1, -0.44), weight)
+    palm = chestQ.clone()
+      .multiply(turn(0, 1, 0, -side * (0.49 - 0.3 * open)))
+      .multiply(turn(1, 0, 0, -1.48 - 0.66 * beat - 0.18 * open))
+      .multiply(turn(0, 1, 0, side * (0.37 + 0.81 * open - 0.26 * beat)))
+    close = 0.31 - 0.19 * open - 0.075 * beat
+  }
   if (pocket) {
     // Leave the heel of the hand and the cuff above the pocket. The
     // fingers slide in along the diagonal stitching as the wrist rolls.

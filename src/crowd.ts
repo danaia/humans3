@@ -2,6 +2,7 @@ import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
 import { Motion } from './motion'
 import { Attention, type Passer } from './attention'
+import { conversation } from './conversation'
 
 const { sin, cos, PI: pi } = Math
 const forward = (yaw: number) => new V(sin(yaw), 0, cos(yaw))
@@ -94,12 +95,17 @@ const starts = [
 const sidewalk = [
   { x: -6.12, z: -2.41, yaw: 1.83, seated: false },
   { x: 6.98, z: -0.9, yaw: -1.92, seated: false },
-  { x: -4.65, z: -7.61, yaw: 0.19, seated: true },
+  { x: -6.57, z: -8.46, yaw: 0.19, seated: true },
 ]
 export function population(seed: number) {
   const people = cast(seed)
   const readers = [4, 2, 7].map((face, i) => identity(seed * 176747 + 13463 * i, face, 1, people.length + i))
-  return [...people, ...readers].map((p, i) => new Walker(p, i))
+  const crowd = [...people, ...readers].map((p, i) => new Walker(p, i))
+  const speaker = new Walker(identity(8111 * seed, 4, 0, 21), crowd.length, 1)
+  const friend = new Walker(identity(5639 * seed, 1, 1, 22), crowd.length + 1, -1)
+  speaker.companion = friend
+  friend.companion = speaker
+  return [...crowd, speaker, friend]
 }
 
 export const handStyles = ['Natural', 'Free swing', 'One pocket', 'Both pockets', 'Hand to chest'] as const
@@ -181,18 +187,22 @@ export class Walker {
   readonly armTuck = [0, 0]
   private armGoal = [0, 0]
   peer: Walker | null = null
+  companion: Walker | null = null
+  dialogue: ReturnType<typeof conversation> | null = null
   private until = 0
   constructor(
     readonly p: Person,
     readonly id: number,
+    readonly pairSide = 0,
   ) {
+    if (pairSide) p.cadence = (pairSide > 0 ? 111 : 104) + 4 * (p.phase - 0.5)
     this.original = p.style
     this.motion = new Motion(p)
     this.attention = new Attention(p)
     this.target = { ...p }
     this.station = sidewalk[id - starts.length]
     const [x, back, outer] = starts[id] ?? [0, 0, 1]
-    this.radius = outer ? 2.29 : 0.51
+    this.radius = pairSide ? 5.3 : outer ? 2.29 : 0.51
     this.dir = outer ? 1 : -1
     this.clearance = Math.max(
       0.301,
@@ -212,6 +222,16 @@ export class Walker {
       return
     }
     this.phase = id === 0 ? 0.022 : p.phase
+    if (pairSide) {
+      if (pairSide < 0) this.phase = (this.phase + 0.42) % 1
+      this.nextEvent = Infinity
+      const t = -this.phase * this.stepTime(1, 0)
+      this.prev = this.pairedStep(t - this.stepTime(-1, -1), -1, -1)
+      this.now = this.pairedStep(t, 1, 0, this.prev)
+      this.next = this.pairedStep(t + this.now.duration, -1, 1, this.now)
+      this.pace = this.momentum = this.next.move
+      return
+    }
     const off = 0.12 + 0.47 * p.phase
     const r = this.radius + off
     const start = back * (2 * edge + pi * r) + edge + (back ? -x : x)
@@ -224,6 +244,20 @@ export class Walker {
     this.pace = this.momentum = this.next.move
     this.nextEvent = id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
   }
+  private stepTime(side: number, n: number) {
+    const p = this.p
+    return (60 / p.cadence) * (1 + 0.038 * drift(0.42 * n, p.seed + 3) + side * (p.asym * 0.28 + p.favor))
+  }
+
+  // Sample the same path clock at each person's own landing times. The
+  // outside foot covers a longer arc without dragging either planted shoe.
+  private pairedStep(t: number, side: number, n: number, from?: Step) {
+    const d = 4.76 + 1.1 * t + 0.105 * sin(0.57 * t) + 0.078 * sin(1.13 * t + this.p.phase * 6 + this.pairSide)
+    const off = this.pairSide * 0.49 + 0.063 * drift(0.53 * t, this.p.seed + 44)
+    const distance = from ? route(d, this.radius, this.dir, off).pos.distanceTo(from.pos) : 1.13 * 60 / this.p.cadence
+    return this.plan(d, off, distance / this.p.step, side, n, from)
+  }
+
   private plan(d: number, off: number, move: number, side: number, n: number, from?: Step): Step {
     const p = this.p
     const path = route(d, this.radius, this.dir, off)
@@ -258,8 +292,7 @@ export class Walker {
       const min = mix(0.135, 0.066, smooth(0.17, 0.49, p.step * move))
       if (sep < min) print.pos.addScaledVector(normal, side * (min - sep))
     }
-    const duration =
-      (60 / p.cadence) * (1 + 0.038 * drift(0.42 * n, p.seed + 3) + side * (p.asym * 0.28 + p.favor))
+    const duration = this.stepTime(side, n)
     // Store a shared tangent at each footfall. The next step can then change
     // length or direction without changing the velocity at this contact.
     const velocity = new V()
@@ -307,6 +340,7 @@ export class Walker {
     )
   }
   get status() {
+    if (this.companion) return this.dialogue && this.dialogue.speaking > 0.1 ? 'Talking' : 'Listening'
     if (this.station) return this.station.seated ? 'Seated' : 'Standing'
     if (this.action) return this.actionTime < 0 ? 'Slowing down' : actions[this.action]
     if (this.peer) return 'Close pass'
@@ -376,7 +410,7 @@ export class Walker {
     this.closeGoal = 0
     if (this.peer && (this.time > this.until || this.gap(this.peer) < -1.05)) this.endPass()
     for (const other of others) {
-      if (other === this || pos.distanceToSquared(other.now.pos) > 24) continue
+      if (other === this || other === this.companion || pos.distanceToSquared(other.now.pos) > 24) continue
       const target = other.center
       const relative = target.pos.sub(pos)
       const aheadBy = relative.dot(ahead)
@@ -467,7 +501,14 @@ export class Walker {
       const turn = (other === this.peer ? 1 : urgency) * smooth(1.65, 0.72, range)
       if (turn > Math.abs(this.closeGoal)) this.closeGoal = clamp(side / 0.27, -1, 1) * turn
     }
-    this.attention.notice(this.time, turnAhead, id, interest, bearing, down, risk, passer)
+    if (this.companion && this.dialogue) {
+      const friend = this.companion
+      const offset = friend.center.pos.sub(pos)
+      const look = this.dialogue.glance * (1 - risk)
+      bearing = clamp(Math.atan2(offset.dot(lateral), offset.dot(ahead)), -1.32, 1.32)
+      down = Math.atan2(this.p.height - friend.p.height, offset.length())
+      this.attention.notice(this.time, turnAhead, look > 0.4 ? friend.id : -1, look, bearing, down, risk)
+    } else this.attention.notice(this.time, turnAhead, id, interest, bearing, down, risk, passer)
   }
 
   private easeApproach(next: Step, nearby: Walker[]) {
@@ -664,7 +705,11 @@ export class Walker {
     this.carry.set(0, 0, 0)
     this.carryYaw = 0
     ++this.count
-    const nearby = others.filter((o) => o !== this && o.now.pos.distanceToSquared(now.pos) < 16)
+    if (this.companion) {
+      this.next = this.pairedStep(this.time + (1 - this.phase) * now.duration, -now.side, this.count, now)
+      return
+    }
+    const nearby = others.filter((o) => o !== this && !o.companion && o.now.pos.distanceToSquared(now.pos) < 16)
     const course = this.navigate(nearby)
     const { low, high } = course
     let { target, pace } = course
@@ -791,7 +836,7 @@ export class Walker {
   private updateHands(blend: number) {
     const { p, handStyle: style } = this
     const natural = style === 'Natural'
-    const free = natural && !this.station && !p.bag && !this.action
+    const free = natural && !this.station && !this.pairSide && !p.bag && !this.action
     // A pocket is a short rest for one hand. Offset each person's window
     // so they resume swinging independently, even in a synchronized crowd.
     const cycle = (this.time / (21 + 10 * p.patience) + p.phase) % 1
@@ -816,6 +861,7 @@ export class Walker {
 
   tick(dt: number, others: Walker[]) {
     this.time += dt
+    if (this.companion) this.dialogue = conversation(this.time, this.pairSide, this.p.seed + this.companion.p.seed)
     if (this.changing) {
       const blend = 1 - Math.exp(-dt * 3.25)
       this.changing = false
@@ -869,7 +915,7 @@ export class Walker {
       const event = droppedObject ? 'pickup' : choice < -0.43 || choice + rush > 0.22 ? 'phone' : 'look'
       // Finish the bend before choosing to stop, so the inside line stays open.
       const crowded = others.some(
-        (o) => o !== this && o.dir === this.dir && o.now.pos.distanceToSquared(this.now.pos) < 1.6,
+        (o) => o !== this && !o.companion && o.dir === this.dir && o.now.pos.distanceToSquared(this.now.pos) < 1.6,
       )
       const busy =
         crowded ||
@@ -905,6 +951,8 @@ export function closePass(crowd: Walker[], follow: number) {
       if (
         a.station ||
         b.station ||
+        a.companion ||
+        b.companion ||
         a.speed < 0.3 ||
         b.speed < 0.3 ||
         a.dir === b.dir ||
@@ -949,7 +997,7 @@ export function walkAround(crowd: Walker[], follow: number) {
   let best = Infinity
   for (const a of crowd)
     for (const b of crowd) {
-      if (a === b || a.station || b.station || a.dir !== b.dir || a.peer || b.peer || a.action || b.action)
+      if (a === b || a.station || b.station || a.companion || b.companion || a.dir !== b.dir || a.peer || b.peer || a.action || b.action)
         continue
       const gap = a.gap(b)
       if (gap < 2.3 || gap > 6.8 || a.speed < 0.59) continue
@@ -959,7 +1007,7 @@ export function walkAround(crowd: Walker[], follow: number) {
       const finish = b.now.duration * (1 - b.phase)
       const eta = (gap + b.speed * finish + brakeStride(b.p) * (1 + finalLead) * b.p.step) / speed
       const between = crowd.some(
-        (n) => n !== a && n !== b && n.dir === a.dir && a.gap(n) > 0 && a.gap(n) < gap,
+        (n) => n !== a && n !== b && !n.companion && n.dir === a.dir && a.gap(n) > 0 && a.gap(n) < gap,
       )
       const room = Math.max(b.next.off - innerLane.low, innerLane.high - b.next.off)
       const cost =

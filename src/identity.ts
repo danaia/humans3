@@ -61,6 +61,8 @@ const wardrobe = [
   ['#b46b34', '#242d46', '#e6decb', '#332627'],
   ['#536e84', '#cbc7b4', '#442627', '#252120'],
   ['#a2444e', '#50423c', '#eee7d2', '#251318'],
+  ['#257776', '#262e45', '#ece4d2', '#39231a'],
+  ['#c36a3f', '#d7c8af', '#432e26', '#211c1a'],
 ]
 
 // Body and temperament have independent random streams from the gait control.

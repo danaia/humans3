@@ -275,7 +275,7 @@ export function pose(w: Walker) {
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   const twist =
     motion.chestYaw * upperEnergy * (1 + 0.1 * slow(33)) +
-    0.08 * w.attention.headYaw * (1 - bend) * (1 - g.reading) +
+    (w.dialogue ? 0.21 : 0.08) * w.attention.headYaw * (1 - bend) * (1 - g.reading) +
     0.28 * scan +
     (take?.[4] ?? 0) * bend +
     0.46 * w.caution * (1 - bend) * (1 - 0.55 * g.reading) +
@@ -313,6 +313,14 @@ export function pose(w: Walker) {
         : smooth(0.94, 0.69, g.u)
       : 0
   const face = w.attention.face(t, read, pickup, scan)
+  if (w.dialogue) {
+    const { jaw, emphasis, speaking, response, glance } = w.dialogue
+    face.jaw += jaw
+    face.press *= 1 - speaking
+    face.lift += 0.17 * emphasis + 0.08 * response
+    face.smile += 0.15 * glance + 0.19 * response
+    face.nod += 0.125 * response - 0.053 * emphasis
+  }
   const freeLook = 1 - Math.max(bend, pickup, read, Math.abs(scan))
   const turnHead =
     motion.look * drive +
@@ -430,7 +438,7 @@ export function pose(w: Walker) {
       upperQ.slerp(chestQ.clone().multiply(rot(0, pull, s * 0.075)), strap)
       foreQ.slerp(chestQ.clone().multiply(rot(-s * 0.29, pull - 2.49, -s * 0.059)), strap)
     }
-    const directed = s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated
+    const directed = w.dialogue || (s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated)
     const restHand =
       directed || (bend && strap < 1)
         ? aimArm(w, g, s, {

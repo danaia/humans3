@@ -18,6 +18,7 @@ import {
   Check,
   SlidersHorizontal,
   UsersRound,
+  MessagesSquare,
   ArrowUpFromLine,
   Smartphone,
   Route,
@@ -150,10 +151,11 @@ async function start() {
       const walker = walkers[follow]
       const p = walker.target
       const reader = !!walker.station
-      if (reader) showGait(false)
+      const paired = !!walker.companion
+      if (reader || paired) showGait(false)
       const label = el('walker') as HTMLButtonElement
-      label.disabled = reader
-      label.title = reader ? 'Sidewalk reader' : 'Adjust gait and hands'
+      label.disabled = reader || paired
+      label.title = reader ? 'Sidewalk reader' : paired ? 'Walking together' : 'Adjust gait and hands'
       Array.from(el('hands').children).forEach((b, i) =>
         b.setAttribute('aria-pressed', String(handStyles[i] === walker.handStyle)),
       )
@@ -172,8 +174,8 @@ async function start() {
       id.textContent = String(follow + 1).padStart(2, '0')
       const activity = document.createElement('span')
       activity.id = 'activity'
-      label.replaceChildren(id, (reader ? 'On phone' : styles[p.style]) + ' · ', activity)
-      if (!reader) label.append(icon(SlidersHorizontal))
+      label.replaceChildren(id, (reader ? 'On phone' : paired ? 'Walk & talk' : styles[p.style]) + ' · ', activity)
+      if (!label.disabled) label.append(icon(SlidersHorizontal))
       updateActivity()
     } else showGait(false)
   }
@@ -192,10 +194,10 @@ async function start() {
     follow = id
     mode = name
     if (follow === -1) {
-      pitch = name === 'Overhead' ? 1.42 : 0.175
+      pitch = name === 'Overhead' ? 1.5 : 0.17
       const portrait = camera.aspect < 1
-      angle = name === 'Overhead' ? (portrait ? pi / 2 : 0) : portrait ? 0.23 : 0.36
-      distance = name === 'Overhead' ? (portrait ? 29 : Math.max(15, 25 / camera.aspect)) : 8.7
+      angle = name === 'Overhead' ? (portrait ? pi / 2 : 0) : portrait ? 0.31 : 0.54
+      distance = name === 'Overhead' ? (portrait ? 42 : Math.max(25, 36 / camera.aspect)) : portrait ? 14 : 12.6
     } else if (name === 'Phone view') {
       pitch = 0.89
       angle = pi + 0.88
@@ -208,6 +210,10 @@ async function start() {
       pitch = 0.054
       angle = name === 'Front view' ? 0 : name === 'Rear view' ? pi : name === 'Side view' ? -pi / 2 : -1.08
       distance = fullBodyDistance(walkers[id])
+      if (walkers[id].companion && name === 'Follow') {
+        angle = -0.24
+        pitch = 0.09
+      }
       if (walkers[id].station) {
         pitch = 0.14
         if (name === 'Sidewalk' || name === 'Follow') angle = walkers[id].station?.seated ? -0.65 : 0.74
@@ -236,8 +242,11 @@ async function start() {
     const target = w?.center
     const factor = snap ? 1 : 1 - Math.exp(-dt * 9)
     const goal = target ? target.pos : new T.Vector3()
-    const interaction = w?.peer ?? (w?.avoiding?.action ? w.avoiding : null)
-    if (w && interaction && target) {
+    const pair = mode === 'Follow' ? w?.companion : null
+    const interaction = pair ?? w?.peer ?? (w?.avoiding?.action ? w.avoiding : null)
+    if (pair) {
+      goal.lerp(pair.center.pos, 0.5)
+    } else if (w && interaction && target) {
       // Lead the subject slightly to keep both walkers in frame on approach.
       const toward = interaction.center.pos.sub(goal)
       goal.addScaledVector(
@@ -270,7 +279,7 @@ async function start() {
     look.lerp(goal, factor + close * (1 - factor))
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
-    const fit = phone ? Math.max(1, 0.57 / camera.aspect) : 1
+    const fit = Math.max(1, (phone ? 0.57 : pair ? 0.71 : 0) / camera.aspect)
     const d = distance * fit * (w ? w.p.height / 1.75 : 1) * (innerHeight < 550 ? 1.18 : 1)
     const r = d * Math.cos(pitch)
     const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
@@ -375,7 +384,7 @@ async function start() {
         view(name, walkers[follow]?.station ? follow : walkers.findIndex((w) => w.station))
       } else if (name === 'Sidewalk') {
         const index = walkers.findIndex((w) => w.station)
-        view(name, walkers[follow]?.station && walkers[follow + 1] ? follow + 1 : index)
+        view(name, walkers[follow]?.station && walkers[follow + 1]?.station ? follow + 1 : index)
       } else
         view(
           name,
@@ -399,22 +408,24 @@ async function start() {
     el('automatic').setAttribute('aria-checked', String(automatic))
     for (const w of walkers) w.automatic = automatic
   }
-  const events = { ...actions, pass: 'Near miss', around: 'Walk around' }
+  const events = { ...actions, pass: 'Near miss', around: 'Walk around', talk: 'Walk & talk' }
   const icons = {
     phone: Smartphone,
     around: Route,
     look: Eye,
     pickup: ArrowUpFromLine,
     pass: UsersRound,
+    talk: MessagesSquare,
   }
   function direct(key: keyof typeof events) {
+    if (key === 'talk') return walkers.find((w) => w.pairSide === 1)
     if (key === 'pass') return closePass(walkers, follow)
     if (key === 'around') return walkAround(walkers, follow)
     const selected = walkers[follow]
     const subject =
-      selected && !selected.station
+      selected && !selected.station && !selected.companion
         ? selected
-        : (walkers.find((w) => !w.station && !w.action && !w.peer && Math.abs(w.center.pos.x) < 3.4) ??
+        : (walkers.find((w) => !w.station && !w.companion && !w.action && !w.peer && Math.abs(w.center.pos.x) < 3.4) ??
           walkers[0])
     subject.request(key)
     return subject
@@ -428,7 +439,7 @@ async function start() {
       if (subject) {
         // Keep a chosen close-up while directing a reaction. All other
         // views frame the interaction and the footwork together.
-        const portrait = mode === 'Portrait'
+        const portrait = mode === 'Portrait' && key !== 'talk'
         if (!portrait || subject.id !== follow) view(portrait ? 'Portrait' : 'Follow', subject.id)
         if (!portrait && key === 'pass') {
           distance = 5.52
@@ -512,7 +523,7 @@ async function start() {
   }
   function zoom(f: number) {
     const min = follow < 0 ? 3.5 : mode === 'Phone view' ? 0.28 : 0.61
-    distance = clamp(distance * f, min, mode === 'Overhead' ? 34 : 12)
+    distance = clamp(distance * f, min, mode === 'Overhead' ? 51 : 16)
     dirty = true
   }
   canvas.onwheel = (e) => {
