@@ -102,10 +102,10 @@ export function groom(p: Person, data: Models, fit: ReturnType<typeof dimensions
   const { sx, sy, sz, cy, cz, nape } = fit
   const { scalp } = data.faces[p.face]
   const { face, outfit, cap } = p
-  const updo = !cap && ((outfit < 8 && (face === 0 || face === 7)) || outfit === 14)
+  const updo = !cap && ((outfit < 8 && (face === 0 || face === 7)) || outfit === 14 || outfit === 23)
   const style =
-    outfit < 8 ? [0, 2, 1, 3, 4, 1, 0, 0][face] : [0, 3, 2, 0, 0, 1, 0, 0, 0, 3, 4, 2, 0, 3, 2][outfit - 8]
-  const short = cap || outfit === 11
+    outfit < 8 ? [0, 2, 1, 3, 4, 1, 0, 0][face] : [0, 3, 2, 0, 0, 1, 0, 0, 0, 3, 4, 2, 0, 3, 2, 0, 1][outfit - 8]
+  const short = cap || outfit === 11 || outfit === 24
   const coils = style === 2
   const hanging = style === 3 || style === 4
   const guide = guides[style]

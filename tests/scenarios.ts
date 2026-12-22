@@ -428,3 +428,39 @@ for (let n = 0; n < 45 / dt; n++) {
 }
 if (Math.min(...turns) < 1 / dt || contact < 2 / dt || twoHands < 1 / dt || gestures[0] < 1.5 * gestures[1])
   throw Error('Missing conversational movement')
+
+// Separate calls share neither the speaking clock nor the occupied hand.
+// Measure in head and chest space so walking and route resets cancel out.
+const callers = population(1).filter((w) => w.callSide)
+if (callers.length !== 2 || callers[0].callSide === callers[1].callSide) throw Error('Missing distinct calls')
+const talking = [0, 0], listening = [0, 0], illustrated = [0, 0]
+const lastCall = callers.map(pose)
+let independent = 0
+for (let n = 0; n < 20 / dt; n++) {
+  for (const [i, w] of callers.entries()) {
+    w.tick(dt, callers)
+    const frame = pose(w)
+    const { phone, head, headQ, chest, limbs } = frame
+    if (!phone || phone.swipe || phone.clip || frame.handsetFocus || w.action) throw Error('Call interrupted')
+    const inverse = headQ.clone().invert()
+    const speaker = new V(0, 0.058, glassZ).multiplyScalar(phone.scale)
+      .applyQuaternion(phone.rotation).add(phone.position).sub(head).applyQuaternion(inverse)
+    const screen = new V(0, 0, -1).applyQuaternion(phone.rotation).applyQuaternion(inverse)
+    if (speaker.x * w.callSide < 0.078 || speaker.x * w.callSide > 0.102 ||
+        Math.abs(speaker.y) > 0.012 || Math.abs(speaker.z + 0.014) > 0.009 || screen.x * w.callSide > -0.96)
+      throw Error('Receiver left the ear')
+    const hand = w.callSide < 0 ? 0 : 1
+    const free = limbs[1 - hand]
+    if (!limbs[hand].calling || free.calling || Math.abs(limbs[hand].elbow.distanceTo(limbs[hand].wrist) - w.p.forearm) > 1e-5)
+      throw Error('Invalid phone grip')
+    if (free.handQ.angleTo(lastCall[i].limbs[1 - hand].handQ) > 0.11) throw Error('Abrupt call gesture')
+    if (w.status === 'Talking') {
+      if (frame.face.jaw > 0.22) talking[i]++
+      if (free.wrist.y > chest.y - 0.22 && free.curl < 0.46) illustrated[i]++
+    } else if (free.wrist.y < chest.y - 0.4) listening[i]++
+    lastCall[i] = frame
+  }
+  if (callers[0].status !== callers[1].status) independent++
+}
+if (Math.min(...talking, ...listening, ...illustrated) < 1 / dt || independent < 4 / dt)
+  throw Error('Missing independent speech, listening or hand gestures')

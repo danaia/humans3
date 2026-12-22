@@ -27,7 +27,9 @@ export function sleeve(
 ) {
   const { arm, forearm, sleeve: size, shirt } = p
   const length = arm + forearm
-  const cuff = [0.59, 0.6, 0.4, 0.94, 0.35, 0.94, 0.94, 0.306][p.outfit % 8] * length
+  // A short cuff leaves room for the elbow to fold up to the ear.
+  const cutLength = p.outfit === 24 ? 0.375 : [0.59, 0.6, 0.4, 0.94, 0.35, 0.94, 0.94, 0.306][p.outfit % 8]
+  const cuff = cutLength * length
   const cut = Math.min(cuff - 0.014 * size, 0.181 * size)
   const flesh = [
     [0.19, 0.053, 0.059],

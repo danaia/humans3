@@ -1,6 +1,6 @@
 # Stride
 
-Twenty walkers share a city block with three people reading their phones on the sidewalk. Two companions walk and talk on the outer crossing. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Twenty-two walkers share a city block with three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -9,7 +9,7 @@ npm run dev
 
 ## Follow a walk
 
-- Click a person to follow them. The left and right arrows cycle through all 23 people. The numbers 1–9 select the first nine. Esc returns to the street.
+- Click a person to follow them. The left and right arrows cycle through all 25 people. The numbers 1–9 select the first nine. Esc returns to the street.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
 - **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
 - Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
@@ -23,6 +23,7 @@ npm run dev
 Open **Scenarios** in street view to follow an available pedestrian, or click a person first. Selecting an action resumes playback. The label below the person shows what they are doing.
 
 - **Check phone** slows the walker, draws a phone, tilts the screen toward their eyes and scrolls through a conversation before they put it away.
+- **Phone call** follows caller 24. Select it again to switch between 24 and 25. One talks with broad, open-palmed gestures, the other uses shorter beats near the chest. Their hands settle as they listen. **Portrait** shows the phone grip, head tilts and mouth movement. Both calls are silent.
 - **Stop and look** settles the walker onto one foot and turns their head and shoulders to scan the street.
 - **Pick up phone** places a phone ahead of the planned stop. The walker plants both feet, crouches, lifts the phone, turns it upright and slides it into their right front pocket.
 - **Near miss** follows two oncoming walkers as they notice each other, shorten their steps and turn their shoulders to pass. The planner prefers the selected walker when a suitable pair is available.
@@ -113,7 +114,7 @@ The noise seeds select specific takes. Different inference platforms can produce
 
 The [overhead crossing](https://www.youtube.com/watch?v=26F_EcacVPU) informed spacing using its preview frames. Frame sequences from [a closer crossing](https://www.pexels.com/video/19329367/), [a sidewalk](https://www.pexels.com/video/15202165/) and [pedestrians at a station](https://www.pexels.com/video/19751858/) informed toe-off, carrying posture and street timing. The style names describe the selected takes and hand-tuned parameters. No motion measurements were extracted from those videos.
 
-Fourteen walkers head east or west through the main crosswalk. Four walk perpendicular to them along the sidewalks. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share the outer crosswalk.
+Fourteen walkers head east or west through the main crosswalk. Four walk perpendicular to them along the sidewalks. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share one outer crosswalk. The callers use the other, walking in opposite directions.
 
 Each pedestrian keeps one direction. They fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares eight base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
 

@@ -237,7 +237,7 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
     s.set(upper, shoulder, upperQ)
     s.set(lower, elbow, foreQ)
     s.set(hand, wrist, handQ)
-    const { curl, texting, pinch, slide } = pose.limbs[i]
+    const { curl, texting, pinch, slide, calling } = pose.limbs[i]
     // Curl around the two long edges of the case. Keep each middle joint
     // above the glass, and respect the finger lengths of this particular hand.
     const digit = (
@@ -247,10 +247,16 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
       q2: T.Quaternion,
       index: number,
     ) => {
-      if (pinch && pose.phone) {
+      if ((pinch || calling) && pose.phone) {
         const { position, rotation, scale } = pose.phone
-        const target =
-          index < 0
+        const grip = calling ? 1 : pinch
+        // Rest the fingertips on the case and the thumb beneath its
+        // bottom edge. The grip mirrors when the caller changes sides.
+        const target = calling
+          ? index < 0
+            ? v(0.018 * side, -0.084, 0.003)
+            : v((0.008 + index * 0.011) * side, 0.044 - index * 0.014, index === 3 ? 0.006 : 0.015)
+          : index < 0
             ? v(0.047, 0.052, -0.003)
             : v(index ? -0.046 : -0.024, 0.008 + index * 0.017 - slide * 0.035, index ? -0.003 : -0.015)
         target.multiplyScalar(scale).applyQuaternion(rotation).add(position)
@@ -259,12 +265,12 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
           .sub(start)
           .clampLength((first + length) * 0.6, (first + length) * 0.995)
           .add(start)
-        const pole = v(index < 0 ? 1 : 0, 0, -1).applyQuaternion(rotation)
+        const pole = v(index < 0 ? -side : 0, 0, calling ? 1 : -1).applyQuaternion(rotation)
         const mid = twoLink(start, target, pole, first, length)
-        q1.slerp(new T.Quaternion().setFromUnitVectors(down, mid.clone().sub(start).normalize()), pinch)
+        q1.slerp(new T.Quaternion().setFromUnitVectors(down, mid.clone().sub(start).normalize()), grip)
         q2.slerp(
           new T.Quaternion().setFromUnitVectors(end.clone().normalize(), target.sub(mid).normalize()),
-          pinch,
+          grip,
         )
       }
       s.set(a, start, q1)

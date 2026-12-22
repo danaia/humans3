@@ -161,7 +161,32 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   let palm = facing.clone()
   let weight = pocket
   let close = 0.24
-  if (w.dialogue) {
+  if (w.callSide === side && frame.device) {
+    // The receiver moves with the ear. Tuck the elbow, never the handset.
+    solve(frame.device.wrist, local(side * (0.28 - 0.24 * tuck), -1, 0.61), 1)
+    return { palm: frame.device.palm, weight: 1, close: 0.31 }
+  }
+  if (w.callSide && w.dialogue) {
+    // One caller opens the palm outward in long arcs. The other makes
+    // smaller vertical beats and brings the wrist back toward the chest.
+    const { primary, emphasis, spread, sweep } = w.dialogue
+    const broad = w.callSide < 0
+    const space = 1 - 0.74 * tuck
+    const beat = emphasis * space
+    const arc = spread * space
+    weight = primary * (1 - 0.56 * tuck)
+    const goal = new V(
+      side * (0.136 + (broad ? 0.173 * arc : 0.044 * beat) + 0.05 * sweep),
+      -0.253 + (broad ? 0.11 * beat + 0.066 * arc : 0.163 * beat) + 0.042 * sweep,
+      0.305 + (broad ? 0.084 * arc : 0.039 * arc - 0.058 * beat),
+    )
+    solve(goal.multiplyScalar(k).applyQuaternion(chestQ).add(chest), local(side * 0.45, -1, -0.39), weight)
+    palm = chestQ.clone()
+      .multiply(turn(0, 1, 0, -side * (0.38 - 0.35 * arc)))
+      .multiply(turn(1, 0, 0, -1.53 - (broad ? 0.48 : 0.76) * beat))
+      .multiply(turn(0, 1, 0, side * (broad ? 0.61 + 0.62 * arc : 0.21 + 0.32 * beat) + 0.29 * sweep))
+    close = (broad ? 0.27 : 0.51) - 0.15 * arc - 0.14 * beat
+  } else if (w.dialogue) {
     // Open the palms to illustrate size, then bring one wrist up on an
     // accented syllable. The second hand comes in later and settles first.
     const { primary, secondary, emphasis, spread, sweep } = w.dialogue
@@ -221,7 +246,7 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   // Turn the free elbow in when a passer comes alongside a phone check
   // or crouch. Keep the hand carrying the phone on its exact target.
   const pole = local(side * (0.72 - 0.4 * tuck * (right ? g.reading : g.bend)), -0.72, -0.9)
-  if (right && frame.device) {
+  if (right && frame.device && !w.callSide) {
     solve(frame.device.wrist, pole, frame.device.weight)
   } else if (g.reach) {
     const [, , , , , , , , lx, ly, lz] = g.reach
@@ -287,6 +312,24 @@ function checkTarget(w: Walker, g: Gesture, facing: Q, pelvis: V, pelvisQ: Q) {
     .multiply(turn(0, 0, 1, -1.04 * align))
     .multiply(gripQ)
   return { wrist, weight: g.reading, palm, rotation, offset, visible: depth < 1, ground: null, clip, swipe }
+}
+
+// Put the earpiece just over the ear canal with the glass facing in.
+// Phone-local +Y points up and back, leaving the microphone by the jaw.
+export function callTarget(w: Walker, head: V, headQ: Q) {
+  const { p, callSide: side } = w
+  const width = (p.feminine ? 0.089 : 0.091) * Math.sqrt(p.headScale) * (1 + 0.03 * p.mass)
+  const ear = new V(side * width, 0.004 * p.headScale, -0.014 * p.headScale).applyQuaternion(headQ).add(head)
+  const rotation = headQ.clone()
+    .multiply(turn(0, 0, 1, -0.062 * side))
+    .multiply(turn(1, 0, 0, p.feminine ? -0.43 : -0.54))
+    .multiply(turn(0, 1, 0, side * half))
+  const offset = new V(0.071 * side, 0.086, -0.035).multiplyScalar(p.scale)
+  const wrist = ear.sub(new V(0, 0.058, -0.006).multiplyScalar(p.scale).add(offset).applyQuaternion(rotation))
+  const palm = rotation.clone()
+    .multiply(turn(0, 0, 1, -side * (half + 0.69)))
+    .multiply(side < 0 ? gripQ : new Q(-0.5, -0.5, -0.5, 0.5))
+  return { wrist, palm, rotation, offset, weight: 1, visible: true, ground: null, clip: null, swipe: null }
 }
 
 // Drive the wrist toward the phone at contact, then let the solved hand

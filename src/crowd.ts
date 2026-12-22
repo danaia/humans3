@@ -2,7 +2,7 @@ import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
 import { Motion } from './motion'
 import { Attention, type Passer } from './attention'
-import { conversation } from './conversation'
+import { conversation, phoneCall } from './conversation'
 
 const { sin, cos, PI: pi } = Math
 const forward = (yaw: number) => new V(sin(yaw), 0, cos(yaw))
@@ -91,7 +91,9 @@ export function population(seed: number) {
   const friend = new Walker(identity(5639 * seed, 1, 1, 22), crowd.length + 1, -1)
   speaker.join(friend)
   friend.join(speaker)
-  return [...crowd, speaker, friend]
+  const right = new Walker(identity(16567 * seed, 7, 0, 23), crowd.length + 2, 0, -1)
+  const left = new Walker(identity(33149 * seed, 2, 2, 24), crowd.length + 3, 0, 1)
+  return [...crowd, speaker, friend, right, left]
 }
 
 export const handStyles = ['Natural', 'Free swing', 'One pocket', 'Both pockets', 'Hand to chest'] as const
@@ -186,6 +188,7 @@ export class Walker {
     readonly p: Person,
     readonly id: number,
     readonly pairSide = 0,
+    readonly callSide: -1 | 0 | 1 = 0,
   ) {
     if (pairSide) p.cadence = (pairSide > 0 ? 111 : 104) + 4 * (p.phase - 0.5)
     this.original = p.style
@@ -193,7 +196,12 @@ export class Walker {
     this.attention = new Attention(p)
     this.target = { ...p }
     this.station = sidewalk[id - starts.length]
-    const [axis, dir, start, lane] = starts[id] ?? ['x', 1, 0, pairLane]
+    // Opposing directions on the back crosswalk keep the callers
+    // independent of the two companions and the main crossing.
+    const [axis, dir, start, lane] = callSide
+      ? ['x' as const, -callSide, callSide < 0 ? -1.25 : 3.35, -pairLane - 0.61 * callSide]
+      : starts[id] ?? ['x', 1, 0, pairLane]
+    if (callSide) this.dialogue = phoneCall(0, callSide, p.seed)
     this.axis = axis
     this.lane = lane
     this.dir = dir
@@ -228,7 +236,7 @@ export class Walker {
     this.now = this.plan(d(0), off, 1, side, 0, this.prev)
     this.next = this.plan(d(1), off, 1, -side, 1, this.now)
     this.pace = this.momentum = this.next.move
-    this.nextEvent = id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
+    this.nextEvent = callSide ? Infinity : id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
   }
   private stepTime(side: number, n: number) {
     const p = this.p
@@ -326,7 +334,7 @@ export class Walker {
     )
   }
   get status() {
-    if (this.companion) return this.dialogue && this.dialogue.speaking > 0.1 ? 'Talking' : 'Listening'
+    if (this.dialogue) return this.dialogue.speaking > 0.1 ? 'Talking' : 'Listening'
     if (this.station) return this.station.seated ? 'Seated' : 'Standing'
     if (this.action) return this.actionTime < 0 ? 'Slowing down' : actions[this.action]
     if (this.peer) return 'Close pass'
@@ -362,7 +370,7 @@ export class Walker {
     return smooth(0.12, fadeLength, this.edgeDistance)
   }
   get canStop() {
-    if (this.station || this.companion || this.opacity < 1) return false
+    if (this.station || this.dialogue || this.opacity < 1) return false
     // A stopped phone reader must leave both transverse paths open.
     if (this.axis === 'z' && Math.abs(this.next.pos.z + this.dir * 0.5 - pairLane) < 1.85) return false
     return this.next.d < ends[this.axis] - fadeLength - 0.75
@@ -646,8 +654,10 @@ export class Walker {
     )
     const detour = nearby.some((o) => o.lane === this.lane && o.action)
     const room = oncoming && !detour ? 0.54 : 0.84
-    const low = this.axis === 'x' ? Math.max(-3.08, this.lane - room) : this.lane - 0.78
-    const high = this.axis === 'x' ? Math.min(3.08, this.lane + room) : this.lane + 0.78
+    const main = this.axis === 'x' && !this.callSide
+    const margin = this.callSide ? 0.26 : 0.78
+    const low = main ? Math.max(-3.08, this.lane - room) : this.lane - margin
+    const high = main ? Math.min(3.08, this.lane + room) : this.lane + margin
     const speed = (p.step * p.cadence) / 60
     let target = this.lane + 0.25 * drift(this.count * 0.17, p.seed + 15) + 0.26 * (p.phase - 0.5)
     let pace = 1
@@ -875,7 +885,7 @@ export class Walker {
   private updateHands(blend: number) {
     const { p, handStyle: style } = this
     const natural = style === 'Natural'
-    const free = natural && !this.station && !this.pairSide && !p.bag && !this.action
+    const free = natural && !this.station && !this.pairSide && !this.callSide && !p.bag && !this.action
     // A pocket is a short rest for one hand. Offset each person's window
     // so they resume swinging independently, even in a synchronized crowd.
     const cycle = (this.time / (21 + 10 * p.patience) + p.phase) % 1
@@ -900,6 +910,12 @@ export class Walker {
 
   tick(dt: number, others: Walker[]) {
     this.time += dt
+    if (this.callSide && this.dialogue) {
+      const phrase = phoneCall(this.time, this.callSide, this.p.seed)
+      // Ease jaw motion between syllables, especially on a short reply.
+      phrase.jaw = mix(this.dialogue.jaw, phrase.jaw, 1 - Math.exp(-dt * 22))
+      this.dialogue = phrase
+    }
     if (this.companion) {
       this.dialogue = conversation(this.time, this.pairSide, this.p.seed + this.companion.p.seed)
       // Both companions shorten their next stride for the same crossing
@@ -1015,8 +1031,8 @@ export function closePass(crowd: Walker[], follow: number) {
       if (
         a.station ||
         b.station ||
-        a.companion ||
-        b.companion ||
+        a.dialogue ||
+        b.dialogue ||
         a.speed < 0.3 ||
         b.speed < 0.3 ||
         a.axis !== b.axis ||

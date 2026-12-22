@@ -2,7 +2,7 @@ import { Vector3 as V, Quaternion as Q, Euler } from 'three'
 import { clamp, drift, mix, smooth, type Person } from './identity'
 import type { Sample } from './motion'
 import { Walker } from './crowd'
-import { aimArm, gesture, twoLink, pickupWrist, phoneTarget, phonePose } from './actions'
+import { aimArm, callTarget, gesture, twoLink, pickupWrist, phoneTarget, phonePose } from './actions'
 export { Walker }
 export const pi = Math.PI
 const { sin, cos } = Math
@@ -354,7 +354,7 @@ export function pose(w: Walker) {
     0.92 * scan -
     0.12 * read -
     0.18 * bend +
-    freeLook * w.attention.headYaw
+    freeLook * w.attention.headYaw * (w.callSide ? 0.55 : 1)
   const nod =
     p.gaze +
     motion.nod * drive +
@@ -364,7 +364,8 @@ export function pose(w: Walker) {
     bend * (0.53 + pitch * 0.6) +
     0.38 * pickup * (1 - bend) +
     face.nod
-  const headQ = rot(yaw + turnHead, nod, sway * 0.28 + 0.027 * slow(18, 0.43))
+  const listen = w.dialogue ? -w.callSide * (0.072 + 0.038 * (1 - w.dialogue.speaking)) : 0
+  const headQ = rot(yaw + turnHead, nod, sway * 0.28 + 0.027 * slow(18, 0.43) + listen)
   // Residual gaze is relative to the rotating skull. As the head catches
   // up, the irises recenter instead of adding the same turn twice.
   const eyeYaw = freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
@@ -388,7 +389,7 @@ export function pose(w: Walker) {
     v.x *= side
     return v
   }
-  const device = phoneTarget(w, g, pos, facing, pelvis, pelvisQ)
+  const device = w.callSide ? callTarget(w, head, headQ) : phoneTarget(w, g, pos, facing, pelvis, pelvisQ)
   const limbs = sides.map((s, i) => {
     const hip = hips[i].add(pelvis)
     const foot = feet[i]
@@ -406,10 +407,11 @@ export function pose(w: Walker) {
     const tone = slow(64 + i, 0.57)
     const lift = smooth(0.26, 0.87, tone)
     const trail = sin(wave - 0.43 - p.lag) * s * upperDrive
-    const free = (1 - bend) * (1 - strap) * (s < 0 ? 1 - g.reading : 1)
+    const calling = w.callSide === s
+    const free = calling ? 0 : (1 - bend) * (1 - strap) * (s < 0 ? 1 - g.reading : 1)
     // Elevation and protraction pivot at the sternum. The sleeve and
     // shoulder socket share the rotation, leaving the collar in place.
-    const holding = s < 0 ? g.reading : strap
+    const holding = calling ? 1 : s < 0 ? g.reading : strap
     const shrug =
       free *
         (0.005 * lift -
@@ -519,11 +521,12 @@ export function pose(w: Walker) {
       handQ,
       curl,
       pinch,
+      calling,
       slide: g.slide,
       texting,
     }
   })
-  const phone = phonePose(device, limbs[0].wrist, p.scale)
+  const phone = phonePose(device, limbs[w.callSide > 0 ? 1 : 0].wrist, p.scale)
   // The loose hem trails the weight transfer by part of a step.
   const hemQ = pelvisQ.clone().slerp(chestQ, p.tucked ? 0.08 : 0.32)
   if (!p.tucked) {

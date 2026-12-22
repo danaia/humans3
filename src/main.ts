@@ -21,6 +21,7 @@ import {
   MessagesSquare,
   ArrowUpFromLine,
   Smartphone,
+  PhoneCall,
   Route,
   Eye,
   Footprints,
@@ -158,11 +159,11 @@ async function start() {
       const walker = walkers[follow]
       const p = walker.target
       const reader = !!walker.station
-      const paired = !!walker.companion
-      if (reader || paired) showGait(false)
+      const role = reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
+      if (role) showGait(false)
       const label = el('walker') as HTMLButtonElement
-      label.disabled = reader || paired
-      label.title = reader ? 'Sidewalk reader' : paired ? 'Walking together' : 'Adjust gait and hands'
+      label.disabled = !!role
+      label.title = reader ? 'Sidewalk reader' : role || 'Adjust gait and hands'
       Array.from(el('hands').children).forEach((b, i) =>
         b.setAttribute('aria-pressed', String(handStyles[i] === walker.handStyle)),
       )
@@ -181,7 +182,7 @@ async function start() {
       id.textContent = String(follow + 1).padStart(2, '0')
       const activity = document.createElement('span')
       activity.id = 'activity'
-      label.replaceChildren(id, (reader ? 'On phone' : paired ? 'Walk & talk' : styles[p.style]) + ' · ', activity)
+      label.replaceChildren(id, (role || styles[p.style]) + ' · ', activity)
       if (!label.disabled) label.append(icon(SlidersHorizontal))
       updateActivity()
     } else showGait(false)
@@ -219,6 +220,10 @@ async function start() {
       pitch = 0.054
       angle = name === 'Front view' ? 0 : name === 'Rear view' ? pi : name === 'Side view' ? -pi / 2 : -1.08
       distance = fullBodyDistance(walkers[id])
+      if (walkers[id].callSide && name === 'Follow') {
+        angle = walkers[id].callSide * 0.67
+        pitch = 0.095
+      }
       if (walkers[id].companion && name === 'Follow') {
         angle = -0.24
         pitch = 0.09
@@ -434,7 +439,7 @@ async function start() {
     el('automatic').setAttribute('aria-checked', String(automatic))
     for (const w of walkers) w.automatic = automatic
   }
-  const events = { ...actions, pass: 'Near miss', around: 'Walk around', talk: 'Walk & talk' }
+  const events = { call: 'Phone call', ...actions, pass: 'Near miss', around: 'Walk around', talk: 'Walk & talk' }
   const icons = {
     phone: Smartphone,
     around: Route,
@@ -442,14 +447,19 @@ async function start() {
     pickup: ArrowUpFromLine,
     pass: UsersRound,
     talk: MessagesSquare,
+    call: PhoneCall,
   }
   function direct(key: keyof typeof events) {
+    if (key === 'call') {
+      const other = walkers[follow]?.callSide === -1 ? 1 : -1
+      return walkers.find((w) => w.callSide === other)
+    }
     if (key === 'talk') return walkers.find((w) => w.pairSide === 1)
     if (key === 'pass') return closePass(walkers, follow)
     if (key === 'around') return walkAround(walkers, follow)
     const selected = walkers[follow]
     const subject =
-      selected && !selected.station && !selected.companion
+      selected && !selected.station && !selected.dialogue
         ? selected
         : (walkers.find((w) => w.canStop && !w.action && !w.peer && Math.abs(w.now.d) < 3.4) ??
           walkers[0])
@@ -467,6 +477,7 @@ async function start() {
         // views frame the interaction and the footwork together.
         const portrait = mode === 'Portrait' && key !== 'talk'
         if (!portrait || subject.id !== follow) view(portrait ? 'Portrait' : 'Follow', subject.id)
+        if (key === 'call' && portrait) angle = subject.callSide * 0.8
         if (!portrait && key === 'pass') {
           distance = 5.52
           pitch = 0.54
