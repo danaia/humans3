@@ -1,6 +1,6 @@
 # Stride
 
-Eighteen procedurally generated adults share a city crossing. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Eighteen walkers share a city crossing with three people reading their phones on the sidewalk. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -9,19 +9,22 @@ npm run dev
 
 ## Watch a walk
 
-- Click any walker to follow them. The left and right arrows cycle through all 18 people. The numbers 1–9 select the first nine. Esc returns to the street.
-- Click the walk label beneath a followed person to compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
-- Use the camera menu for side, front, rear or overhead views. Drag to orbit and scroll or pinch to zoom.
+- Click a person to follow them. The left and right arrows cycle through all 21 people. The numbers 1–9 select the first nine. Esc returns to the street.
+- Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
+- **Natural** lets each person choose how to carry their hands. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. A phone or wallet takes priority while in use.
+- Choose **Sidewalk** in the camera menu to watch a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
 - Choose 0.25× to study foot roll. Playback speed changes the clock for the whole crowd. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
 
 ## Direct a scenario
 
 Open **Scenarios** in street view to follow an available pedestrian, or click a person first. Selecting an action resumes playback. The label below the person shows what they are doing.
 
-- **Stop and look** brings both feet together, shifts weight and turns the head and shoulders to scan the street.
+- **Check phone** slows the walker, draws a phone, tilts the screen toward their eyes and puts it away before they move on.
+- **Stop and look** settles the walker onto one foot and turns their head and shoulders to scan the street.
 - **Check watch** raises the right wrist, turns the dial toward the eyes and lowers the chin.
 - **Pick up wallet** places a wallet ahead of the planned stop. The walker plants both feet, crouches, grasps the wallet, stands and puts it away.
 - **Near miss** follows two oncoming walkers as they notice each other, shorten their steps and turn their shoulders to pass. The planner prefers the selected walker when a suitable pair is available.
+- **Walk around** asks the person ahead to pick up a wallet. The camera follows the approaching walker as they choose a path around the crouching person. Watch person 10 in the opening scene for a spontaneous example.
 
 **Automatic events** starts on. Switch it off to direct actions yourself. Walkers finish any action already underway and continue to avoid one another. Regenerating the crowd preserves this setting.
 
@@ -35,13 +38,17 @@ The six styles use [Kimodo-SOMA-RP-v1.2](https://huggingface.co/nvidia/Kimodo-SO
 
 For the pickup, Kimodo receives eight timed sets of targets for the two feet and the right hand. The baked take supplies hip motion, spine pitch, shoulder twist and both wrist paths. The browser adapts the crouch depth to the person's reach and solves the elbows and knees against the grip and foot targets. The wallet stays on the ground until the fingers close.
 
-Each walker estimates where nearby people will be closest and turns toward the most relevant neighbor. Before committing to a footfall, the planner checks the new shoe position and samples the path against other walkers' committed steps. If the way is blocked it tries a shorter step or a sidestep, then waits. It never separates the crowd by pushing bodies apart after contact.
+For the phone check, ten timed targets guide the feet and right wrist from the hip to reading height and back. The viewer fits this motion to each person's shoulders and arm lengths. The phone follows the palm while the thumb scrolls. The sidewalk readers use the reading portion with individual weight shifts and a separate seated leg pose.
+
+Each walker looks up to 2.3 seconds ahead to compare openings on either side of the person in front. They spread turns over several short steps, turn the swing foot and shoulders into the curve, and draw in the arm nearest each neighbor. The planner checks the swept shoe path, the space each body needs and the forward reach of someone bending down. If a gap narrows, the walker slows before landing and tries a smaller step before sidestepping or yielding.
+
+For a planned stop, the leading shoe lands near its final position. The hips continue forward as the trailing shoe settles. The knees soften and the torso shifts over the supporting leg. Patience and agility affect the width, stagger and timing of the stop.
 
 The simulation advances in steps of at most 1/120 second and includes the fractional step on each display frame. It plans world-space footfalls and carries the body's velocity through them. Two-link inverse kinematics adapts the legs to each body and a separate toe joint lets the heel lift while the forefoot stays down. Each body is built from cross sections and skinned to a generated rig. The local JPEGs are generated surface textures for the faces and storefront.
 
 ## Regenerate the motion curves (optional)
 
-The viewer includes `src/walks.json` and `src/pickup.json`. Normal playback and tests run locally without Python, a model server or weights. To change the source walks, edit the speeds and seeds in `tools/bake_walks.py`. For the reach, edit the targets in `tools/bake_pickup.py`. Both scripts use the [official Kimodo implementation](https://github.com/nv-tlabs/kimodo) on the CPU. The first run downloads the human motion checkpoint from Hugging Face. Both use motion constraints with empty prompts, so no language model is required.
+The viewer includes `src/walks.json`, `src/pickup.json` and `src/phone.json`. Normal playback and tests run locally without Python, a model server or weights. To change the source walks, edit the speeds and seeds in `tools/bake_walks.py`. Edit the wrist and foot targets in `tools/bake_pickup.py` or `tools/bake_phone.py` for the two reaches. The scripts use the [official Kimodo implementation](https://github.com/nv-tlabs/kimodo) on the CPU. The first run downloads the human motion checkpoint from Hugging Face. They use motion constraints with empty prompts, so no language model is required.
 
 From the project root with Python 3.12 and [uv](https://docs.astral.sh/uv/), run
 
@@ -51,6 +58,7 @@ uv pip install torch==2.16.0 transformers==5.1.0 peft==0.22.0 hydra-core einops 
 SKIP_MOTION_CORRECTION_IN_SETUP=1 uv pip install --no-deps 'git+https://github.com/nv-tlabs/kimodo.git@e1c219c99b4b94ba48be1fb6a1cbc64ecee4c954'
 .venv/bin/python tools/bake_walks.py
 .venv/bin/python tools/bake_pickup.py
+.venv/bin/python tools/bake_phone.py
 npm test
 ```
 
@@ -64,4 +72,4 @@ The street uses two looping routes on flat ground. Passing, watch checks, glance
 
 ## Verification
 
-`npm test` checks repeatable generation, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It also checks deformed shoes against the ground, all three stationary actions on the 18 default bodies, grip accuracy, recovery and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.
+`npm test` checks repeatable generation, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It also checks deformed shoes against the ground, four stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.

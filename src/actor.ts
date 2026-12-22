@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Atlas } from './head'
+import { handset } from './phone'
 import { makePerson } from './person'
 import { v } from './skin'
 import { pose, pi, Walker, sole, type Pose } from './walk'
@@ -68,10 +69,21 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
   clasp.position.set(0.022, 0.014, 0)
   wallet.add(leather, clasp)
   group.add(person.mesh, rig.group, wallet)
+  let device: ReturnType<typeof handset> | undefined
   let a: Pose
   function update(show: boolean) {
     a = pose(w)
     person.update(a)
+    if (a.phone) {
+      if (!device) {
+        device = handset()
+        group.add(device.mesh)
+      }
+      device.mesh.visible = true
+      device.mesh.position.copy(a.phone.position)
+      device.mesh.quaternion.copy(a.phone.rotation)
+      device.mesh.scale.setScalar(a.phone.scale)
+    } else if (device) device.mesh.visible = false
     wallet.visible = !!a.wallet
     if (a.wallet) {
       wallet.position.copy(a.wallet.position)
@@ -114,10 +126,14 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         mat.transparent = opacity < 1
         mat.needsUpdate = true
       }
-      if (opacity < 0.5) rig.group.visible = wallet.visible = false
+      if (opacity < 0.5) {
+        rig.group.visible = wallet.visible = false
+        if (device) device.mesh.visible = false
+      }
       shadows.forEach((m) => (m.material.opacity *= opacity))
     },
     dispose() {
+      device?.dispose()
       person.dispose()
       rig.dispose()
       for (const m of [leather, clasp]) {

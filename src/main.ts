@@ -20,13 +20,15 @@ import {
   UsersRound,
   Wallet,
   Watch,
+  Smartphone,
+  Route,
   Eye,
   Footprints,
   X,
 } from 'lucide'
-import { cast, clamp, styles } from './identity'
+import { clamp, styles } from './identity'
 import { Walker, pi } from './walk'
-import { actions, closePass, type Action } from './crowd'
+import { actions, closePass, population, handStyles, walkAround } from './crowd'
 import { portraits } from './head'
 import { contactMap, street } from './street'
 import { actor } from './actor'
@@ -92,7 +94,7 @@ async function start() {
       scene.remove(a.group)
       a.dispose()
     })
-    walkers = cast(seed++).map((p, i) => new Walker(p, i))
+    walkers = population(seed++)
     for (const w of walkers) w.automatic = automatic
     encounterAt = 8
     actors = walkers.map((w) => actor(w, atlas, contact))
@@ -119,6 +121,16 @@ async function start() {
     }
     el('styles').append(button)
   })
+  for (const style of handStyles) {
+    const button = document.createElement('button')
+    button.textContent = style
+    button.onclick = () => {
+      walkers[follow].setHands(style, !playing)
+      displayPerson()
+      dirty = true
+    }
+    el('hands').append(button)
+  }
   el('reset').onclick = () => {
     walkers[follow].setGait(walkers[follow].original)
     displayPerson()
@@ -135,7 +147,16 @@ async function start() {
     el('tracking').hidden = follow === -1
     hint.hidden = follow !== -1
     if (follow >= 0) {
-      const p = walkers[follow].target
+      const walker = walkers[follow]
+      const p = walker.target
+      const reader = !!walker.station
+      if (reader) showGait(false)
+      const label = el('walker') as HTMLButtonElement
+      label.disabled = reader
+      label.title = reader ? 'Sidewalk reader' : 'Adjust gait and hands'
+      Array.from(el('hands').children).forEach((b, i) =>
+        b.setAttribute('aria-pressed', String(handStyles[i] === walker.handStyle)),
+      )
       el('traits').textContent = [p.build + ' build', p.temperament, Math.round(p.height * 100) + ' cm'].join(
         ' · ',
       )
@@ -151,7 +172,8 @@ async function start() {
       id.textContent = String(follow + 1).padStart(2, '0')
       const activity = document.createElement('span')
       activity.id = 'activity'
-      el('walker').replaceChildren(id, styles[p.style] + ' · ', activity, icon(SlidersHorizontal))
+      label.replaceChildren(id, (reader ? 'On phone' : styles[p.style]) + ' · ', activity)
+      if (!reader) label.append(icon(SlidersHorizontal))
       updateActivity()
     } else showGait(false)
   }
@@ -174,12 +196,21 @@ async function start() {
       pitch = 0.054
       angle = name === 'Front view' ? 0 : name === 'Rear view' ? pi : name === 'Side view' ? -pi / 2 : -1.08
       distance = 4.68
+      if (walkers[id].station) {
+        distance = walkers[id].station?.seated ? 3.87 : 4.21
+        pitch = 0.14
+        if (name === 'Sidewalk' || name === 'Follow') angle = walkers[id].station?.seated ? -0.65 : 0.74
+      }
     }
     el('camera').querySelector('span')!.textContent = name
     displayPerson()
     dirty = true
   }
-  const select = (id: number) => view(follow < 0 ? 'Follow' : mode, (id + walkers.length) % walkers.length)
+  function select(id: number) {
+    const index = (id + walkers.length) % walkers.length
+    const name = follow < 0 || mode === 'Sidewalk' ? 'Follow' : mode
+    view(walkers[index].station && name === 'Follow' ? 'Sidewalk' : name, index)
+  }
   function changePerson(delta: number) {
     select(follow < 0 ? (delta > 0 ? 0 : walkers.length - 1) : follow + delta)
   }
@@ -188,12 +219,16 @@ async function start() {
     const target = w?.center
     const factor = snap ? 1 : 1 - Math.exp(-dt * 9)
     const goal = target ? target.pos : new T.Vector3()
-    if (w?.peer && target) {
+    const interaction = w?.peer ?? (w?.avoiding?.action ? w.avoiding : null)
+    if (w && interaction && target) {
       // Lead the subject slightly to keep both walkers in frame on approach.
-      const toward = w.peer.center.pos.sub(goal)
-      goal.addScaledVector(toward, Math.min(0.34, 0.62 / toward.length()) * clamp((w.gap(w.peer) + 1) / 1.2))
+      const toward = interaction.center.pos.sub(goal)
+      goal.addScaledVector(
+        toward,
+        Math.min(0.34, 0.62 / toward.length()) * clamp((w.gap(interaction) + 1) / 1.2),
+      )
     }
-    goal.y = w ? w.p.height * (innerHeight < 550 ? 0.314 : 0.411) : 0.7
+    goal.y = w ? w.p.height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
     look.lerp(goal, factor)
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
@@ -209,14 +244,14 @@ async function start() {
     for (let i = 0; i < actors.length; i++) {
       // Fade intervening pedestrians without altering their paths or poses.
       let opacity = 1
-      if (w && i !== follow && walkers[i] !== w.peer) {
+      if (w && i !== follow && walkers[i] !== interaction) {
         const other = walkers[i].center.pos
         other.y = look.y
         const offset = other.sub(camera.position)
         const depth = offset.dot(line)
         if (depth < camera.position.distanceTo(look) - 0.2) {
           const lateral = Math.abs(offset.x * line.z - offset.z * line.x)
-          const width = w.peer ? 0.78 : 0.35
+          const width = interaction ? 0.78 : 0.35
           opacity = clamp((lateral - width) / 0.32)
         }
       }
@@ -289,10 +324,21 @@ async function start() {
   menu(
     'camera',
     'views',
-    ['Street view', 'Overhead', 'Follow', 'Side view', 'Front view', 'Rear view'],
+    ['Street view', 'Overhead', 'Sidewalk', 'Follow', 'Side view', 'Front view', 'Rear view'],
     () => mode,
     (name) => {
-      view(name, ['Street view', 'Overhead'].includes(name) ? -1 : follow < 0 ? 0 : follow)
+      if (name === 'Sidewalk') {
+        const index = walkers.findIndex((w) => w.station)
+        view(name, walkers[follow]?.station && walkers[follow + 1] ? follow + 1 : index)
+      } else
+        view(
+          name,
+          ['Street view', 'Overhead'].includes(name)
+            ? -1
+            : name === 'Follow' && walkers[follow]?.station
+              ? 0
+              : Math.max(0, follow),
+        )
     },
   )
   el('scenario').onclick = () => {
@@ -307,26 +353,49 @@ async function start() {
     el('automatic').setAttribute('aria-checked', String(automatic))
     for (const w of walkers) w.automatic = automatic
   }
-  const events = { ...actions, pass: 'Near miss' }
-  const icons = { look: Eye, watch: Watch, pickup: Wallet, pass: UsersRound }
-  for (const key of Object.keys(events) as (Action | 'pass')[]) {
+  const events = { ...actions, pass: 'Near miss', around: 'Walk around' }
+  const icons = {
+    phone: Smartphone,
+    around: Route,
+    look: Eye,
+    watch: Watch,
+    pickup: Wallet,
+    pass: UsersRound,
+  }
+  function direct(key: keyof typeof events) {
+    if (key === 'pass') return closePass(walkers, follow)
+    if (key === 'around') return walkAround(walkers, follow)
+    const selected = walkers[follow]
+    const subject =
+      selected && !selected.station
+        ? selected
+        : (walkers.find((w) => !w.station && !w.action && !w.peer && Math.abs(w.center.pos.x) < 3.4) ??
+          walkers[0])
+    subject.request(key)
+    return subject
+  }
+  for (const key of Object.keys(events) as (keyof typeof events)[]) {
     const option = document.createElement('button')
     option.id = key
     option.append(icon(icons[key]), events[key])
     option.onclick = () => {
-      const subject =
-        key === 'pass'
-          ? closePass(walkers, follow)
-          : (walkers[follow] ??
-            walkers.find((w) => !w.action && !w.peer && Math.abs(w.center.pos.x) < 3.4) ??
-            walkers[0])
+      const subject = direct(key)
       if (subject) {
-        if (key !== 'pass') subject.request(key)
         view('Follow', subject.id)
         if (key === 'pass') {
           distance = 5.52
           pitch = 0.54
           angle = -0.81
+        }
+        if (key === 'around') {
+          pitch = 0.42
+          angle = -1.1
+          distance = 5.78
+        }
+        if (key === 'phone') {
+          pitch = 0.19
+          angle = -0.65
+          distance = 4.35
         }
         if (key === 'pickup') pitch = 0.18
         if (key === 'watch') angle = -0.62

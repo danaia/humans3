@@ -194,7 +194,7 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color) {
     })
   }
   const h = k * (p.feminine ? 0.93 : 1.04)
-  const fingers = s.joint(v(side * shoulder, p.trunk - arm - forearm - 0.079 * h, 0))
+  const palm = v(side * shoulder, p.trunk - arm - forearm, 0)
   s.ellipsoid(
     hand,
     v(0, -0.045, 0).multiplyScalar(h),
@@ -202,16 +202,26 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color) {
     skin,
     rot(0, 0.05, -side * 0.12),
   )
-  for (let i = 0; i < 4; i++) {
-    const z = (i - 1.5) * 0.018
-    const len = [0.055, 0.072, 0.084, 0.074][i]
-    const a = v(-side * 0.004, 0, z).multiplyScalar(h)
-    const b = v(-side * 0.009, -len * 0.56, z * 1.04).multiplyScalar(h)
-    const c = v(-side * 0.028, -len * 0.94, z * 1.01).multiplyScalar(h)
-    s.bar(fingers, a, b, 0.01 * h, skin)
-    s.bar(fingers, b, c, 0.009 * h, tint(skin, 0.94))
-  }
-  s.bar(hand, v(0, -0.025, 0.024), v(-side * 0.026, -0.093, 0.05), 0.013 * h, skin)
+  // Each finger has its own knuckle and middle joint. The little finger
+  // folds first in a relaxed hand, while the index stays slightly open.
+  const fingers = [0.055, 0.071, 0.08, 0.074].map((length, i) => {
+    const base = v(-side * 0.003, -0.081 + 0.006 * Math.abs(i - 2), (i - 1.5) * 0.018).multiplyScalar(h)
+    const first = length * 0.54 * h
+    const a = s.joint(palm.clone().add(base))
+    const b = s.joint(
+      palm
+        .clone()
+        .add(base)
+        .add(v(0, -first, 0)),
+    )
+    s.bar(a, v(0, 0, 0), v(0, -first, 0), 0.0096 * h, skin)
+    s.bar(b, v(0, 0, 0), v(-side * 0.005, -length * 0.46 * h, 0), 0.0084 * h, tint(skin, 0.95))
+    return { base, first, a, b }
+  })
+  const thumb = s.joint(palm.clone().add(v(0, -0.02, 0.022)))
+  const tip = s.joint(palm.clone().add(v(0, -0.058, 0.04)))
+  s.bar(thumb, v(0, 0, 0), v(0, -0.042 * h, 0), 0.013 * h, skin)
+  s.bar(tip, v(0, 0, 0), v(0, -0.034 * h, 0), 0.0105 * h, skin)
   if (side < 0) {
     const y = -forearm + 0.037
     s.loft(
@@ -229,13 +239,31 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color) {
     s.set(upper, shoulder, upperQ)
     s.set(lower, elbow, foreQ)
     s.set(hand, wrist, handQ)
-    s.set(
-      fingers,
-      v(0, -0.079 * h, 0)
-        .applyQuaternion(handQ)
-        .add(wrist),
-      handQ.clone().multiply(rot(0, 0, -side * pose.limbs[i].curl)),
-    )
+    const { curl, texting, scroll } = pose.limbs[i]
+    fingers.forEach(({ base, first, a, b }, index) => {
+      const start = base.clone().applyQuaternion(handQ).add(wrist)
+      const flex = mix(curl * (1.22 - 0.147 * index), 0.19, texting)
+      const q = handQ.clone().multiply(rot(0, (1.5 - index) * 0.038, -side * flex))
+      s.set(a, start, q)
+      const joint = v(0, -first, 0).applyQuaternion(q).add(start)
+      s.set(b, joint, q.clone().multiply(rot(0, 0, -side * (0.18 + 0.67 * curl + 0.55 * texting))))
+    })
+    const root = v(-side * 0.004, -0.022, 0.023)
+      .multiplyScalar(h)
+      .applyQuaternion(handQ)
+      .add(wrist)
+    const a = v(-side * 0.012, -0.034, 0.019)
+      .lerp(v(0.036, -0.004, 0.02), texting)
+      .normalize()
+    const b = v(-side * (0.01 + curl * 0.013), -0.032, 0.004)
+      .lerp(v(-0.003, -0.03, 0.015 + 0.02 * scroll), texting)
+      .normalize()
+    s.set(thumb, root, handQ.clone().multiply(new T.Quaternion().setFromUnitVectors(down, a)))
+    const knuckle = a
+      .multiplyScalar(0.042 * h)
+      .applyQuaternion(handQ)
+      .add(root)
+    s.set(tip, knuckle, handQ.clone().multiply(new T.Quaternion().setFromUnitVectors(down, b)))
   }
 }
 
@@ -245,6 +273,14 @@ function clothes(s: Skin, p: Person, base: number, spine: number, top: number, s
   const seat = (hip + 0.095 * k) * (0.69 + 0.31 * p.size)
   const d = k * (0.66 + 0.34 * p.size)
   const belt = p.face === 0 || p.face === 2
+  // Slanted pocket openings follow the same hip cross section as the trousers.
+  for (const side of sides) {
+    const a = v(side * seat * 0.68, 0.089 * k, 0.085 * d)
+    const b = v(side * seat * 0.94, 0.014 * k, 0.051 * d)
+    const c = v(side * seat * 1.012, -0.039 * k, 0.022 * d)
+    s.bar(base, a, b, 0.005, tint(p.pants, 0.66))
+    s.bar(base, b, c, 0.005, tint(p.pants, 0.69))
+  }
   if (belt) {
     s.loft(
       base,

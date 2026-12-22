@@ -10,7 +10,7 @@
     <main>
       <canvas
         id="view"
-        aria-label="Three-dimensional street with 18 walkers. Click a person to follow or use the arrow keys to cycle through the crowd."
+        aria-label="Three-dimensional street with 18 walkers and three sidewalk readers. Click a person to follow or use the arrow keys to cycle through the crowd."
       ></canvas>
       <header>
         <h1><img src="/stride.svg" alt="" />Stride</h1>
@@ -26,9 +26,9 @@
         <button id="help" title="Controls (?)" aria-label="Controls"></button>
         <button id="expand" title="Full screen (F)" aria-label="Full screen"></button>
       </aside>
-      <section id="gait" aria-label="Gait settings" hidden>
+      <section id="gait" aria-label="Gait and hand settings" hidden>
         <div class="title">
-          <h2>Walking style</h2>
+          <h2>Gait &amp; hands</h2>
           <button id="dismiss" aria-label="Close settings"></button>
         </div>
         <div id="traits"></div>
@@ -38,6 +38,8 @@
         <label for="step">Step length <output id="length"></output></label>
         <input type="range" id="step" min="42" step="1" />
         <button id="reset">Reset gait</button>
+        <h3>Hands</h3>
+        <div id="hands" role="group" aria-label="Hand position"></div>
       </section>
       <section id="dock" aria-label="Simulation">
         <div id="hint"></div>
@@ -101,10 +103,12 @@
           <dd>Click or 1–9</dd>
           <dt>Direct an action</dt>
           <dd>Scenarios</dd>
-          <dt>Adjust gait</dt>
+          <dt>Gait and hands</dt>
           <dd>Click walk label</dd>
           <dt>Change person</dt>
           <dd>← &nbsp; →</dd>
+          <dt>Phone users</dt>
+          <dd>Camera → Sidewalk</dd>
           <dt>Orbit</dt>
           <dd>Drag</dd>
           <dt>Zoom</dt>

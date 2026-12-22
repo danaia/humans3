@@ -71,6 +71,9 @@ export function street(scene: T.Scene) {
     scene.add(mesh)
   }
   ground(0, 6.2, true)
+  // Shopfront ledge, just below the seated reader's pelvis.
+  box(-4.88, 0.192, -7.76, 1.57, 0.384, 0.64, '#695949')
+  box(-4.88, 0.404, -7.73, 1.65, 0.042, 0.69, '#baac9a')
   const facade = new T.TextureLoader().load('/cafe.jpg')
   facade.colorSpace = T.SRGBColorSpace
   facade.anisotropy = 4

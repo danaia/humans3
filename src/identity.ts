@@ -54,6 +54,9 @@ const wardrobe = [
   ['#aeaac6', '#424961', '#d9d2c4', '#776550'],
   ['#c2cccd', '#323c45', '#523c34', '#281b14'],
   ['#574834', '#837468', '#241a16', '#34291e'],
+  ['#b46b34', '#242d46', '#e6decb', '#332627'],
+  ['#536e84', '#cbc7b4', '#442627', '#252120'],
+  ['#a2444e', '#50423c', '#eee7d2', '#251318'],
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -167,6 +170,6 @@ export function cast(seed: number) {
   }
   const faces = order([0, 1, 2, 3, 4, 5, 6, 7, 5, 7, 3, 1, 4, 2, 0, 6, 1, 3])
   const styles = order([0, 1, 2, 3, 5, 0, 4, 1, 1, 2, 0, 5, 2, 1, 4, 3, 5, 3])
-  const outfits = order(wardrobe.map((_, i) => i))
+  const outfits = order(wardrobe.slice(0, faces.length).map((_, i) => i))
   return faces.map((f, i) => identity(Math.floor(rand() * 1e8), f, styles[i], outfits[i]))
 }

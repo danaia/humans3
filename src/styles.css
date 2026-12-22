@@ -398,7 +398,7 @@ dd {
   backdrop-filter: blur(20px);
   box-shadow: 0 8px 32px #0002;
   font-size: 14px;
-  max-height: calc(100dvh - 236px);
+  max-height: calc(100dvh - 216px);
   overflow: auto;
 }
 #gait h2 {
@@ -412,21 +412,21 @@ dd {
 #dismiss svg {
   width: 18px;
 }
-#styles {
+:is(#styles, #hands) {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 5px;
 }
-#styles button {
+:is(#styles, #hands) button {
   font-size: 13px;
   background: #ffffff12;
   font-weight: 560;
   border: 1px solid #ffffff11;
 }
-#styles button:hover {
+:is(#styles, #hands) button:hover {
   background: #ffffff30;
 }
-#styles button[aria-pressed='true'] {
+:is(#styles, #hands) button[aria-pressed='true'] {
   background: var(--lime);
   color: black;
 }
@@ -567,5 +567,41 @@ dd {
   }
   #scenario {
     font-size: 12px;
+  }
+}
+
+#gait h3 {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  font-weight: 580;
+}
+#hands button:last-child {
+  grid-column: 1/-1;
+}
+#walker:disabled {
+  cursor: default;
+  background: none;
+}
+
+@media (max-height: 790px) {
+  #gait {
+    padding: 12px 16px;
+  }
+  #gait label,
+  #gait h3 {
+    margin: 11px 0 4px;
+  }
+  #gait .title {
+    margin-bottom: 0.64em;
+  }
+  #traits {
+    margin-bottom: 0.8em;
+  }
+  #reset {
+    margin-top: 7px;
+    height: 30px;
+  }
+  :is(#styles, #hands) button {
+    height: 31px;
   }
 }
