@@ -175,8 +175,7 @@ export function pose(w: Walker) {
     0.021 * slow(12, 0.4) +
     motion.lean * drive +
     0.035 * brake
-  pitch +=
-    (g.check?.[3] ?? 0) * g.reading * 0.82 + (seated ? 0.16 : 0) + 0.011 * rest * slow(45)
+  pitch += (g.check?.[3] ?? 0) * g.reading * 0.82 + (seated ? 0.16 : 0) + 0.011 * rest * slow(45)
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   const twist =
     motion.chestYaw * energy * (1 + 0.1 * slow(33)) +
@@ -229,7 +228,7 @@ export function pose(w: Walker) {
       ),
     )
   head.y -= 0.18 * rise
-  const device = phoneTarget(w,g,pos,facing,pelvis,pelvisQ)
+  const device = phoneTarget(w, g, pos, facing, pelvis, pelvisQ)
   const limbs = sides.map((s, i) => {
     const hip = hips[i].add(pelvis)
     const foot = feet[i]
@@ -263,7 +262,19 @@ export function pose(w: Walker) {
     const directed = s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated
     const restHand =
       directed || (bend && strap < 1)
-        ? aimArm(w, g, s, { device, pos, facing, pelvis, pelvisQ, chest, chestQ, shoulder, knee, upperQ, foreQ })
+        ? aimArm(w, g, s, {
+            device,
+            pos,
+            facing,
+            pelvis,
+            pelvisQ,
+            chest,
+            chestQ,
+            shoulder,
+            knee,
+            upperQ,
+            foreQ,
+          })
         : null
     const elbow = shoulder.clone().add(new V(0, -p.arm, 0).applyQuaternion(upperQ))
     const wrist = elbow.clone().add(new V(0, -p.forearm, 0).applyQuaternion(foreQ))
@@ -277,9 +288,9 @@ export function pose(w: Walker) {
     // Let the forearm come off the backpack strap before rolling the
     // palm into a pocket. This keeps the wrist on one rotation arc.
     if (restHand) handQ.slerp(restHand.palm, strap ? smooth(0.48, 1, handWeight) : handWeight)
-    if (s < 0 && device) handQ.slerp(device.palm, Math.max(g.reading,g.carrying))
+    if (s < 0 && device) handQ.slerp(device.palm, Math.max(g.reading, g.carrying))
     const pinch = s < 0 ? g.grasp : 0
-    let curl = mix(0.34 - 0.16 * armPhase + 0.14 * slow(32+i),1.04,strap)
+    let curl = mix(0.34 - 0.16 * armPhase + 0.14 * slow(32 + i), 1.04, strap)
     if (restHand) curl = mix(curl, restHand.close, handWeight)
     curl = mix(curl, 0.49, texting)
     return {
@@ -294,12 +305,12 @@ export function pose(w: Walker) {
       handQ,
       curl,
       pinch,
-      slide: pinch ? smooth(0.52,0.72,g.u) : 0,
+      slide: g.slide,
       texting,
       scroll: texting * g.scroll,
     }
   })
-  const phone = phonePose(device,limbs[0].wrist,p.scale)
+  const phone = phonePose(device, limbs[0].wrist, p.scale)
   return { phone, pos, yaw, pelvis, pelvisQ, spine, chest, chestQ, head, headQ, limbs }
 }
 export type Pose = ReturnType<typeof pose>

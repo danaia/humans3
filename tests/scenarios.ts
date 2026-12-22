@@ -53,27 +53,38 @@ for (const w of first) {
       const hand = frame.limbs[0]
       const u = w.actionTime / w.duration
       const device = frame.phone
-      if (action === 'pickup' && device) {
+      if (device) {
         const k = w.p.scale
-        if (device.scale !== k) throw Error('Phone changed size during pickup')
-        if (u < 0.49) {
+        if (device.scale !== k) throw Error('Phone changed size')
+        if (action === 'pickup' && u < 0.49) {
           ground ??= device.position.clone()
-          const screen = new V(0,0,-1).applyQuaternion(device.rotation)
-          if (ground.distanceTo(device.position)>1e-6 || Math.abs(ground.y - 0.01*k)>1e-6 || screen.y<0.999)
+          const screen = new V(0, 0, -1).applyQuaternion(device.rotation)
+          if (
+            ground.distanceTo(device.position) > 1e-6 ||
+            Math.abs(ground.y - 0.01 * k) > 1e-6 ||
+            screen.y < 0.999
+          )
             throw Error('Phone moved on the pavement')
         }
-        if (u >= 0.47 && u < 0.512) {
-          const contact = new V(-0.087,-0.036,0.056).multiplyScalar(k).applyQuaternion(device.rotation).add(hand.wrist)
+        if (action === 'pickup' && u >= 0.47 && u < 0.512) {
+          const contact = new V(-0.087, -0.036, 0.056)
+            .multiplyScalar(k)
+            .applyQuaternion(device.rotation)
+            .add(hand.wrist)
           error = Math.max(error, contact.distanceTo(device.position))
           if (hand.pinch < 0.88) throw Error('Grip did not close before lift')
           grips++
         }
-        if (device.position.y>0.56) raised=true
-        if (device.clip) {
-          const mouth = pocketSeam(w.p,-1)[1].applyQuaternion(frame.pelvisQ).add(frame.pelvis)
-          const up = new V(0,1,0).applyQuaternion(device.rotation)
+        if (device.position.y > 0.56) raised = true
+        if (device.clip && u > 0.5) {
+          const mouth = pocketSeam(w.p, -1)[1].applyQuaternion(frame.pelvisQ).add(frame.pelvis)
+          const up = new V(0, 1, 0).applyQuaternion(device.rotation)
           const gap = device.clip.distanceToPoint(device.position)
-          if (up.y<0.82 || gap>depth+0.001 || mouth.addScaledVector(up,gap).distanceTo(device.position)>0.005)
+          if (
+            up.y < 0.82 ||
+            gap > depth + 0.001 ||
+            mouth.addScaledVector(up, gap).distanceTo(device.position) > 0.005
+          )
             throw Error('Phone missed the pocket opening')
           depth = gap
         }
@@ -101,7 +112,9 @@ for (const w of first) {
     }
     if (!seen || w.action || (action === 'pickup' && !raised)) throw Error('Incomplete gesture')
     if (previous.phone) throw Error('Phone not stowed')
-    if (action === 'pickup' && (!ground || depth > -phoneHeight * w.p.scale / 2)) throw Error('Phone vanished before insertion')
+    if (action === 'pickup' && !ground) throw Error('Missing phone on ground')
+    if (action !== 'look' && depth > (-phoneHeight * w.p.scale) / 2)
+      throw Error('Phone vanished before insertion')
     for (let n = 0; n < 1.5 / dt; n++) w.tick(dt, [])
     if (w.speed < 0.3) throw Error('Did not resume walking')
   }

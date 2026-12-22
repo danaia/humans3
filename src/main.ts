@@ -229,9 +229,14 @@ async function start() {
     }
     goal.y = w ? w.p.height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
     // Keep the phone above the playback controls while the walker crouches.
-    if (w?.action === 'pickup') {
+    if (target && w.action === 'pickup') {
       const u = w.actionTime / w.duration
-      goal.y -= w.p.height * 0.145 * smooth(0, 0.34, u) * smooth(0.82, 0.58, u)
+      const crouch = w.p.height * smooth(0, 0.34, u) * smooth(0.82, 0.58, u)
+      goal.y -= 0.145 * crouch
+      // Leave space for the forward lean in portrait view.
+      const lead = 0.11 * crouch * smooth(0.85, 0.45, camera.aspect)
+      goal.x += Math.sin(target.yaw) * lead
+      goal.z += Math.cos(target.yaw) * lead
     }
     look.lerp(goal, factor)
     const yaw = angle + (target?.yaw ?? 0)

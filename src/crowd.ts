@@ -290,11 +290,7 @@ export class Walker {
   }
   get duration() {
     return (
-      (this.action === 'phone'
-        ? 4.6 + this.p.patience * 1.8
-        : this.action === 'pickup'
-          ? 3.54
-          : 2.65) *
+      (this.action === 'phone' ? 4.6 + this.p.patience * 1.8 : this.action === 'pickup' ? 3.54 : 2.65) *
       (1.1 - 0.19 * this.p.agility)
     )
   }

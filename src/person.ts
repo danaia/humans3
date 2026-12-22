@@ -221,40 +221,55 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color) {
     s.bar(b, v(0, 0, 0), end, 0.0084 * h, tint(skin, 0.95))
     return { base, first, end, a, b }
   })
-  const thumb = s.joint(palm.clone().add(v(0, -0.02, 0.022)))
+  const thumbBase = s.joint(palm.clone().add(v(0, -0.02, 0.022)))
   const tip = s.joint(palm.clone().add(v(0, -0.058, 0.04)))
-  s.bar(thumb, v(0, 0, 0), v(0, -0.042 * h, 0), 0.013 * h, skin)
-  s.bar(tip, v(0, 0, 0), v(0, -0.034 * h, 0), 0.0105 * h, skin)
+  const thumb = { a: thumbBase, b: tip, first: 0.042 * h, end: v(0, -0.034 * h, 0) }
+  s.bar(thumbBase, v(0, 0, 0), v(0, -thumb.first, 0), 0.013 * h, skin)
+  s.bar(tip, v(0, 0, 0), thumb.end, 0.0105 * h, skin)
   return (pose: Pose, i: number) => {
     const { shoulder, elbow, wrist, upperQ, foreQ, handQ } = pose.limbs[i]
     s.set(upper, shoulder, upperQ)
     s.set(lower, elbow, foreQ)
     s.set(hand, wrist, handQ)
-    const { curl, texting, scroll, pinch } = pose.limbs[i]
+    const { curl, texting, scroll, pinch, slide } = pose.limbs[i]
     // Curl around the two long edges of the case. Keep each middle joint
     // above the glass, and respect the finger lengths of this particular hand.
-    const digit = (a: number, b: number, start: T.Vector3, first: number, end: T.Vector3, q1: T.Quaternion, q2: T.Quaternion, index: number) => {
+    const digit = (
+      { a, b, first, end }: typeof thumb,
+      start: T.Vector3,
+      q1: T.Quaternion,
+      q2: T.Quaternion,
+      index: number,
+    ) => {
       if (pinch && pose.phone) {
-        const {position,rotation,scale} = pose.phone
-        const target = index < 0 ? v(0.047,0.052,-0.003) :
-          v(index ? -0.046 : -0.024, 0.008 + index * 0.017 - pose.limbs[i].slide * 0.035,index ? -0.003 : -0.015)
+        const { position, rotation, scale } = pose.phone
+        const target =
+          index < 0
+            ? v(0.047, 0.052, -0.003)
+            : v(index ? -0.046 : -0.024, 0.008 + index * 0.017 - slide * 0.035, index ? -0.003 : -0.015)
         target.multiplyScalar(scale).applyQuaternion(rotation).add(position)
         const length = end.length()
-        target.sub(start).clampLength((first+length)*0.6,(first+length)*0.995).add(start)
-        const pole = v(index < 0 ? 1 : 0, 0,-1).applyQuaternion(rotation)
-        const mid = twoLink(start,target,pole,first,length)
-        q1.slerp(new T.Quaternion().setFromUnitVectors(down,mid.clone().sub(start).normalize()),pinch)
-        q2.slerp(new T.Quaternion().setFromUnitVectors(end.clone().normalize(),target.sub(mid).normalize()),pinch)
+        target
+          .sub(start)
+          .clampLength((first + length) * 0.6, (first + length) * 0.995)
+          .add(start)
+        const pole = v(index < 0 ? 1 : 0, 0, -1).applyQuaternion(rotation)
+        const mid = twoLink(start, target, pole, first, length)
+        q1.slerp(new T.Quaternion().setFromUnitVectors(down, mid.clone().sub(start).normalize()), pinch)
+        q2.slerp(
+          new T.Quaternion().setFromUnitVectors(end.clone().normalize(), target.sub(mid).normalize()),
+          pinch,
+        )
       }
-      s.set(a,start,q1)
-      s.set(b,v(0,-first,0).applyQuaternion(q1).add(start),q2)
+      s.set(a, start, q1)
+      s.set(b, v(0, -first, 0).applyQuaternion(q1).add(start), q2)
     }
-    fingers.forEach(({ base, first, end, a, b }, index) => {
-      const start = base.clone().applyQuaternion(handQ).add(wrist)
+    fingers.forEach((finger, index) => {
+      const start = finger.base.clone().applyQuaternion(handQ).add(wrist)
       const flex = mix(curl * (1.22 - 0.147 * index), 0.19, texting)
       const q = handQ.clone().multiply(rot(0, (1.5 - index) * 0.038, -side * flex))
       const hook = 0.18 + 0.67 * curl + 0.55 * texting
-      digit(a,b,start,first,end,q,q.clone().multiply(rot(0,0,-side*hook)),index)
+      digit(finger, start, q, q.clone().multiply(rot(0, 0, -side * hook)), index)
     })
     const root = v(-side * 0.004, -0.022, 0.023)
       .multiplyScalar(h)
@@ -266,9 +281,13 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color) {
     const b = v(-side * (0.01 + curl * 0.013), -0.032, 0.004)
       .lerp(v(-0.003, -0.03, 0.015 + 0.02 * scroll), texting)
       .normalize()
-    digit(thumb,tip,root,0.042*h,v(0,-0.034*h,0),
+    digit(
+      thumb,
+      root,
       handQ.clone().multiply(new T.Quaternion().setFromUnitVectors(down, a)),
-      handQ.clone().multiply(new T.Quaternion().setFromUnitVectors(down, b)), -1)
+      handQ.clone().multiply(new T.Quaternion().setFromUnitVectors(down, b)),
+      -1,
+    )
   }
 }
 
@@ -280,7 +299,7 @@ function clothes(s: Skin, p: Person, base: number, spine: number, top: number, s
   const belt = p.face === 0 || p.face === 2
   // Slanted pocket openings follow the same hip cross section as the trousers.
   for (const side of sides) {
-    const [a,b,c] = pocketSeam(p, side)
+    const [a, b, c] = pocketSeam(p, side)
     s.bar(base, a, b, 0.005, tint(p.pants, 0.66))
     s.bar(base, b, c, 0.005, tint(p.pants, 0.69))
   }

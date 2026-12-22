@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-
 import type { Person } from './identity'
 
 export const phoneHeight = 0.157
