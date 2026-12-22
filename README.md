@@ -1,6 +1,6 @@
 # Stride
 
-Twenty walkers share a city block with three people reading their phones on the sidewalk. Two companions walk and talk on the outer crossings. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Twenty walkers share a city block with three people reading their phones on the sidewalk. Two companions walk and talk on the outer crossing. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -35,7 +35,7 @@ Open **Scenarios** in street view to follow an available pedestrian, or click a 
 
 Each walker gets a repeatable seed and a blend of two gait profiles, following the approach from the reef generator in `clouds/reef`. Interpolated noise varies cadence, step length, arm swing and glances. It acts on future steps and pose parameters. A planted foot retains its world-space anchor.
 
-The companions share a route clock and take independent steps on parallel paths. The person on the outside of a turn covers a longer arc. Their dialogue drives jaw movement, glances and wrist targets. They stay together during automatic events, so individual gait edits and solo scenarios apply to the other 18 walkers.
+The companions share a route clock and take independent steps on parallel paths. They slow together for someone crossing their path and reappear together at the start. Their dialogue drives jaw movement, glances and wrist targets. They stay together during automatic events, so individual gait edits and solo scenarios apply to the other 18 walkers.
 
 Build, limb lengths, patience, attention and agility vary independently of the gait preset. Build influences preferred speed, stance width, pelvic shift and time spent on both feet. Some walkers favor one leg independently of their build. Attention affects how frequently someone checks their surroundings. Patience influences passing distance and the likelihood of checking a phone.
 
@@ -113,10 +113,12 @@ The noise seeds select specific takes. Different inference platforms can produce
 
 The [overhead crossing](https://www.youtube.com/watch?v=26F_EcacVPU) informed spacing using its preview frames. Frame sequences from [a closer crossing](https://www.pexels.com/video/19329367/), [a sidewalk](https://www.pexels.com/video/15202165/) and [pedestrians at a station](https://www.pexels.com/video/19751858/) informed toe-off, carrying posture and street timing. The style names describe the selected takes and hand-tuned parameters. No motion measurements were extracted from those videos.
 
-The street uses two looping routes on flat ground. Passing, glances and stops use local procedural rules. The crowd shares eight base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
+Fourteen walkers head east or west through the main crosswalk. Four walk perpendicular to them along the sidewalks. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share the outer crosswalk.
+
+Each pedestrian keeps one direction. They fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares eight base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
 
 ## Verification
 
 The straight-crossing check in `tests/walk.ts` uses the first five casts on an empty route. It measures knee bend at heel strike and late in single support, peak-to-peak hip travel and root mean square head acceleration. The thresholds are specific to this rig and help catch animation regressions.
 
-`npm test` checks repeatable generation, head proportions, blink timing, hair roots, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It checks gaze before turns, eye and head timing, reactions to close passes, phone tracking and shared expression buffers. It verifies detail transitions, culling bounds, shadow rendering ranges and ground contact for the rendered shoes at all four detail levels. It also checks three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.
+`npm test` checks repeatable generation, head proportions, blink timing, hair roots, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It checks one-way travel and invisible resets, gaze during lane changes, eye and head timing, reactions to close passes, phone tracking and shared expression buffers. It verifies detail transitions, culling bounds, shadow rendering ranges and ground contact for the rendered shoes at all four detail levels. It also checks three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.

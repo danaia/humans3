@@ -11,7 +11,8 @@ let slip = 0,
   peak = 0,
   near = 10,
   worst = ''
-let count = 0,
+let trips = 0,
+  count = 0,
   frames = 0
 for (let seed = 1; seed <= 13; seed++) {
   const crowd = cast(seed).map((p, i) => new Walker(p, i))
@@ -25,12 +26,31 @@ for (let seed = 1; seed <= 13; seed++) {
   const velocities = crowd.map(() => [new V(), new V()])
   count += crowd.length
   for (let n = 0; n < dt ** -1 * (seed === 1 ? 90 : 21); n++) {
-    for (const w of crowd) w.tick(dt, crowd)
+    for (const w of crowd) {
+      const anchor = w.now.pos
+      const before = anchor.clone()
+      const trip = w.trips
+      const opacity = w.opacity
+      w.tick(dt, crowd)
+      if (w.trips === trip) continue
+      trips++
+      if (opacity !== 0 || w.opacity !== 0 || w.edgeDistance > 0.1) throw Error('Visible return to start')
+      // Measure joint continuity in the same coordinate frame on both
+      // sides of the reset. The planted footprint moves with the route.
+      const shift = anchor.clone().sub(before)
+      if (shift[w.axis] * w.dir > -17) throw Error('Failed to return to the opposite facade')
+      for (const limb of poses[w.id].limbs) {
+        limb.knee.add(shift)
+        limb.foot.contact.add(shift)
+      }
+    }
     for (const w of crowd) {
       const a = pose(w),
         b = poses[w.id],
         p = w.p,
         f = p.foot
+      const heading = w.axis === 'x' ? Math.sin(a.yaw) : Math.cos(a.yaw)
+      if (heading * w.dir < 0.9) throw Error('Walker turned off their one-way path')
       poses[w.id] = a
       frames++
       const neckLength = Math.hypot(p.earRise - p.neckRise, p.headSet - p.neckSet)
@@ -71,7 +91,8 @@ for (let seed = 1; seed <= 13; seed++) {
 // A speed limit alone misses sudden direction changes as the leg straightens.
 accelerations.sort((a, b) => a - b)
 const kneeAcceleration99 = accelerations[Math.floor(0.99 * accelerations.length)]
-console.log({ count, frames, slip, minY, lengthError, peak, worst, near, kneeAcceleration99 })
+if (trips < count) throw Error('Missing pedestrian returns')
+console.log({ count, frames, trips, slip, minY, lengthError, peak, worst, near, kneeAcceleration99 })
 if (slip > 0.005 || minY < -0.0001 || lengthError > 1e-5) throw Error('Invalid walk')
 if (near < 0.5 || peak > 6.5) throw Error('Crowd separation or joint continuity regression')
 if (kneeAcceleration99 > 38) throw Error('Abrupt knee acceleration')

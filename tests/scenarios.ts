@@ -59,6 +59,7 @@ if (!(handGap > 0.125)) throw Error('Free hand crossed the upper thigh')
 // Measure motion between rendered positions. A planted final foot should
 // still have a short approach, with no sudden loss of forward velocity.
 for (const w of makeCrowd(1)) {
+  for (let n = 0; n < 10 / dt && !w.canStop; n++) w.tick(dt, [])
   w.request('phone')
   let last = w.center.pos
   let speed = 0
@@ -88,6 +89,8 @@ for (const w of first) {
   if (w.target.build !== build || w.target.legs !== w.p.legs) throw Error('Gait edit changed identity')
   for (const action of ['pickup', 'look', 'phone'] as const) {
     w.request(action)
+    // Near a facade the requested gesture waits for the next clear stretch.
+    for (let n = 0; n < 10 / dt && !w.action; n++) w.tick(dt, [])
     let previous = pose(w)
     let ground: V | undefined
     let depth = Infinity
@@ -288,6 +291,7 @@ for (const seed of [1, 3, 5, 10, 13, 17, 25, 39, 53, 58]) {
 const queue = population(13)
 const follower = queue[14]
 const leader = queue[2]
+for (const w of queue) w.automatic = false
 let heelDistance = Infinity
 const shoeEnds = (w: Walker) =>
   pose(w).limbs.flatMap(({ foot }) =>
@@ -296,8 +300,7 @@ const shoeEnds = (w: Walker) =>
     ),
   )
 for (let k = 0; k < 12 / dt; k++) {
-  if (k === 0 || k === 10 / dt) closePass(queue, -1)
-  if (k === Math.round(4.32 / dt)) walkAround(queue, -1)
+  if (k === 1 / dt) leader.request('phone')
   for (const w of queue) w.tick(dt, queue)
   if (leader.action !== 'phone') continue
   const heels = shoeEnds(leader)
@@ -388,7 +391,7 @@ console.log({ closest, shoeGap, longestWait, passes, glanced })
 if (closest < 0.6 || closest > 0.73 || shoeGap < 0.14 || longestWait > 8 || passes < 25 || glanced < 25)
   throw Error('Crowd spacing, yielding or awareness regression')
 
-// Follow the companions for a complete circuit, including both bends.
+// Follow the companions across two simultaneous fades and resets.
 const pair = population(1).filter((w) => w.companion)
 if (pair.length !== 2 || pair[0].companion !== pair[1] || pair[1].companion !== pair[0])
   throw Error('Missing conversation partners')
@@ -396,7 +399,10 @@ const turns = [0, 0], gestures = [0, 0]
 let contact = 0, twoHands = 0
 let previous = pair.map(pose)
 for (let n = 0; n < 45 / dt; n++) {
+  const anchors = pair.map((w) => ({ step: w.now, origin: w.now.pos.clone() }))
   for (const w of pair) w.tick(dt, pair)
+  if (pair[0].trips !== pair[1].trips || pair[0].opacity !== pair[1].opacity)
+    throw Error('Companions returned separately')
   const frames = pair.map(pose)
   const gap = frames[0].pos.distanceTo(frames[1].pos)
   if (!(gap > 0.8 && gap < 1.2)) throw Error('Pair lost formation')
@@ -407,8 +413,11 @@ for (let n = 0; n < 45 / dt; n++) {
     const raised = frame.limbs.filter((arm) => arm.wrist.y > frame.chest.y - 0.31)
     if (raised.length) gestures[i]++
     if (!i && raised.length === 2) twoHands++
+    const shift = anchors[i].step.pos.clone().sub(anchors[i].origin)
     for (const [j, limb] of frame.limbs.entries()) {
       const last = previous[i].limbs[j]
+      last.wrist.add(shift)
+      last.foot.contact.add(shift)
       if (limb.wrist.distanceTo(last.wrist) > 4 * dt) throw Error('Discontinuous conversational gesture')
       const f = limb.foot
       if (f.planted && last.foot.planted && f.pivot === last.foot.pivot &&

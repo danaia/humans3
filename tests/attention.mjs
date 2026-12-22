@@ -7,10 +7,10 @@ const dt = 1 / 120
 const walker = population(1)[0]
 walker.automatic = false
 for (let i = 0; i < 210; i++) walker.tick(dt, [])
-// The route is still straight. The walker should already see the turn.
-assert.ok(walker.center.pos.x < 3.5 && Math.abs(walker.center.yaw - Math.PI / 2) < 0.05)
-assert.ok(walker.attention.turn > 0.1 && walker.gaze > walker.attention.headYaw)
-assert.ok(walker.attention.headYaw > 0.07 && pose(walker).face.lift > 0.01)
+// The old loop made people turn even on an empty crossing. Look ahead
+// along the straight path until a real lane change calls for a glance.
+assert.ok(Math.abs(walker.now.yaw - walker.now.steer - Math.PI / 2) < 0.001)
+assert.ok(Math.abs(walker.attention.turn) < 0.05)
 
 function reaction(temperament, patience) {
   const a = new Attention({ ...walker.p, temperament, patience })
@@ -71,7 +71,7 @@ assert.notEqual(b.attention.watching, a.id)
 const street = population(1)
 const friendly = street[1],
   other = street[14],
-  hurriedWalker = street[6]
+  yielding = street[2]
 const alone = population(1)[1]
 let previous = street.map(pose)
 let peakRise = 0
@@ -101,25 +101,24 @@ for (let n = 1; n <= 960; n++) {
   if (n === 216) assert.ok(greeting.smile < 0.1, 'Lingering greeting')
   assert.equal(alone.attention.frustration, 0, 'Voluntary stops and turns should be uneventful')
 
-  // First someone is squeezed on both sides while still at walking speed.
-  // A detour then clears for another walker, and a third must fully yield.
-  if (n === 552) {
-    assert.ok(street[5].speed > 1 && Math.min(...street[5].tuck) > 0.7)
-    assert.ok(frames[5].face.knit > 0.35 && frames[5].face.smile < 0.03)
+  // The perpendicular sidewalk traffic now crosses walker 03 early.
+  // They brake, show frustration, then relax once the path is clear.
+  const frame = frames[yielding.id]
+  if (n === 139) assert.ok(yielding.speed === 0 && yielding.momentum > 0.3)
+  if (n === 180) {
+    assert.equal(yielding.status, 'Yielding')
+    assert.ok(frame.face.knit > 0.7 && frame.face.press > 0.72 && frame.face.smile < 0.03)
   }
-  if (n === 636) assert.ok(street[2].speed > 0 && frames[2].face.press > 0.6)
-  if (n === 780) assert.ok(frames[2].face.press < 0.1 && frames[2].face.knit < 0.15)
-  const frame = frames[hurriedWalker.id]
-  if (n === 840) assert.ok(hurriedWalker.speed === 0 && hurriedWalker.momentum > 0.3)
-  if (n === 900) {
-    assert.equal(hurriedWalker.status, 'Yielding')
-    assert.ok(frame.face.knit > 0.72 && frame.face.press > 0.8 && frame.face.smile < 0.03)
-  }
-  if (n >= 816) {
-    const speed = (frame.pelvis.y - previous[hurriedWalker.id].pelvis.y) / dt
+  if (n === 420) assert.ok(yielding.speed > 1 && frame.face.press < 0.1 && frame.face.knit < 0.15)
+  if (n >= 136 && n <= 420) {
+    const speed = (frame.pelvis.y - previous[yielding.id].pelvis.y) / dt
     peakRise = Math.max(peakRise, speed)
+  }
+  if (n === 495) {
+    assert.ok(other.attention.turn > 0.1 && other.gaze > other.attention.headYaw)
+    assert.ok(other.attention.headYaw > 0.07 && frames[other.id].face.lift > 0.01)
   }
   previous = frames
 }
-assert.ok(hurriedWalker.speed > 0 && peakRise < 0.6, 'Sprang up on a recovery step')
+assert.ok(peakRise < 0.6, 'Sprang up on a recovery step')
 console.log({ turn: walker.attention.turn, browLift: alert.lift, lipPress: passing.press, peakRise })

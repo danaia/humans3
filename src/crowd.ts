@@ -15,6 +15,7 @@ const brakeStride = (p: Person) => 0.58 + 0.06 * p.agility
 const brakeSpeed = 0.54
 const settleDistance = 0.43
 const finalLead = brakeSpeed * settleDistance
+
 // Travel is signed along the street (x) or sidewalk (z). The perpendicular
 // coordinate is always in world metres, also when comparing opposing flows.
 type Axis = 'x' | 'z'
@@ -371,6 +372,7 @@ export class Walker {
   // Invisible walkers keep their gait, stride phase, identity and event clock.
   private recycle(others: Walker[]) {
     const end = ends[this.axis]
+    if (this.next.d < end - 0.2) return
     const d = this.companion ? this.pairDistance(this.time) : this.center.pos[this.axis] * this.dir
     if (d < end) return
     // Rejoin the original lane. If another walker just entered, begin a
@@ -379,8 +381,8 @@ export class Walker {
     const shift = this.companion ? 0 : this.lane - this.offset
     if (!this.companion) {
       for (const o of others) {
-        if (o.axis !== this.axis || o.dir !== this.dir || o.station || Math.abs(o.offset - this.lane) > 1.15) continue
-        if (o !== this) start = Math.min(start, o.center.pos[this.axis] * this.dir - 1.85)
+        if (o === this || o.station || o.axis !== this.axis || o.dir !== this.dir) continue
+        if (Math.abs(o.offset - this.lane) <= 1.15) start = Math.min(start, o.center.pos[this.axis] * this.dir - 1.85)
       }
     }
     const translation = this.point(start - d, shift)
@@ -634,8 +636,18 @@ export class Walker {
     const { p, now } = this
     // Keep shoulders inside the crosswalk and away from the corner
     // lights, trees and steps. Allow a little extra room for a close pass.
-    const low = this.axis === 'x' ? Math.max(-3.08, this.lane - 0.86) : this.lane - 0.78
-    const high = this.axis === 'x' ? Math.min(3.08, this.lane + 0.86) : this.lane + 0.78
+    const oncoming = nearby.some(
+      (o) =>
+        o.axis === this.axis &&
+        o.dir !== this.dir &&
+        !o.station &&
+        Math.abs(o.next.off - now.off) < 1.3 &&
+        Math.abs(this.gap(o)) < 2.65,
+    )
+    const detour = nearby.some((o) => o.lane === this.lane && o.action)
+    const room = oncoming && !detour ? 0.54 : 0.84
+    const low = this.axis === 'x' ? Math.max(-3.08, this.lane - room) : this.lane - 0.78
+    const high = this.axis === 'x' ? Math.min(3.08, this.lane + room) : this.lane + 0.78
     const speed = (p.step * p.cadence) / 60
     let target = this.lane + 0.25 * drift(this.count * 0.17, p.seed + 15) + 0.26 * (p.phase - 0.5)
     let pace = 1
@@ -770,7 +782,7 @@ export class Walker {
     const last = now.off - this.prev.off
     const intent = (target - now.off) * (passing ? 0.72 : 0.46)
     const steer = (change: number) => clamp(clamp(change, last - shift, last + shift), -shift, shift)
-    const lateral = settling ? 0 : steer(intent + 0.25 * last)
+    const lateral = settling || course.yielding ? 0 : steer(intent + 0.25 * last)
     const stepSide = (offset: number) => {
       const closing = now.side * this.lateralSign * offset > 0
       if (!closing) return offset
@@ -1017,7 +1029,7 @@ export function closePass(crowd: Walker[], follow: number) {
       )
         continue
       const gap = a.gap(b)
-      if (gap < 2.3 || gap > 12.5 || a.opacity < 0.5 || b.opacity < 0.5) continue
+      if (gap < 2.3 || gap > 12.5 || a.opacity < 0.8) continue
       const p = a.center,
         q = b.center
       const alignment = 1 + cos(p.yaw - q.yaw)
@@ -1051,8 +1063,8 @@ export function walkAround(crowd: Walker[], follow: number) {
   let best = Infinity
   for (const a of crowd)
     for (const b of crowd) {
-      if (a === b || a.station || b.station || a.companion || b.companion || a.axis !== b.axis || a.lane !== b.lane || !b.canStop || a.peer || b.peer || a.action || b.action)
-        continue
+      if (a === b || a.axis !== b.axis || a.lane !== b.lane || a.dir !== b.dir) continue
+      if (a.station || a.companion || !b.canStop || a.peer || b.peer || a.action || b.action) continue
       const gap = a.gap(b)
       if (gap < 2.3 || gap > 6.8 || a.speed < 0.59) continue
       // Aim to draw level during the reach. The person in front finishes

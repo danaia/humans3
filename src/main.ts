@@ -68,6 +68,8 @@ async function start() {
   const contact = contactMap()
   let seed = 1,
     follow = -1,
+    followedTrip = 0,
+    cutAt = -Infinity,
     playing = true,
     skeleton = false,
     automatic = true,
@@ -105,6 +107,8 @@ async function start() {
     actors.forEach((a) => scene.add(a.group))
     rate = 0
     snap = dirty = true
+    followedTrip = 0
+    cutAt = -Infinity
     displayPerson()
   }
   const cadence = el('cadence') as HTMLInputElement
@@ -196,12 +200,13 @@ async function start() {
     if ((name === 'Portrait' && id !== follow) || name === 'Phone view' || mode === 'Phone view') snap = true
     follow = id
     followedTrip = walkers[id]?.trips ?? 0
+    cutAt = -Infinity
     mode = name
     if (follow === -1) {
-      pitch = name === 'Overhead' ? 1.5 : 0.17
       const portrait = camera.aspect < 1
+      pitch = name === 'Overhead' ? 1.5 : portrait ? 0.17 : 0.245
       angle = name === 'Overhead' ? (portrait ? pi / 2 : 0) : portrait ? 0.31 : 0.54
-      distance = name === 'Overhead' ? (portrait ? 42 : Math.max(25, 36 / camera.aspect)) : portrait ? 14 : 12.6
+      distance = name === 'Overhead' ? (portrait ? 46 : Math.max(34, 43 / camera.aspect)) : portrait ? 14 : 14.25
     } else if (name === 'Phone view') {
       pitch = 0.89
       angle = pi + 0.88
@@ -241,14 +246,21 @@ async function start() {
     }
     select(follow < 0 ? (delta > 0 ? 0 : walkers.length - 1) : follow + delta)
   }
-  let followedTrip = 0
   function positionCamera(dt: number) {
     const w = walkers[follow]
     // Cut only at the invisible seam. Easing the camera between the two
     // ends of the block would race past all the other pedestrians.
-    if (w && followedTrip !== w.trips) snap = true
-    followedTrip = w?.trips ?? 0
-    canvas.style.opacity = w ? String(smooth(0.04, 0.53, w.edgeDistance)) : ''
+    if (w && followedTrip !== w.trips) {
+      snap = true
+      followedTrip = w.trips
+      cutAt = w.time
+    }
+    // Fade the camera up on a timer even if the entry lane is busy.
+    // Hold at the storefront until the person steps back into view.
+    const edgeDistance = w?.edgeDistance ?? Infinity
+    const entering = w && w.next.d < 0
+    const fade = entering ? smooth(0, 0.32, w.time - cutAt) : smooth(0.04, 0.53, edgeDistance)
+    canvas.style.opacity = playing && fade < 1 ? String(fade) : ''
     const target = w?.center
     const factor = snap ? 1 : 1 - Math.exp(-dt * 9)
     const goal = target ? target.pos : new T.Vector3()
@@ -287,6 +299,7 @@ async function start() {
       goal.lerp(actors[follow].head, close)
       goal.y -= close * Math.min(0.05, distance * 0.045) * w.p.scale
     }
+    if (entering && edgeDistance < 0.35) goal[w.axis] += w.dir * (0.35 - edgeDistance)
     look.lerp(goal, factor + close * (1 - factor))
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
@@ -319,7 +332,8 @@ async function start() {
         }
       }
       const depth = actors[i].head.dot(line) - origin
-      const edge = i === follow || walkers[i] === pair ? 1 : walkers[i].opacity
+      const subject = i === follow || walkers[i] === pair
+      const edge = subject ? smooth(0, 0.38, edgeDistance) : walkers[i].opacity
       actors[i].setView(opacity, focal / Math.max(0.1, depth), edge)
     }
     snap = false
