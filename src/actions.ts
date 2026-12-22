@@ -80,6 +80,7 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   const p = w.p
   const k = p.scale
   const right = side < 0
+  const tuck = w.armTuck[right ? 0 : 1]
   const local = (x: number, y: number, z: number) => new V(x, y, z).multiplyScalar(k).applyQuaternion(facing)
   const solve = (goal: V, pole: V, weight: number) => {
     const reach = p.arm + p.forearm
@@ -103,9 +104,13 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   let weight = pocket
   let close = 0.24
   if (pocket) {
-    const seam = (p.hip + 0.097 * k) * (0.69 + 0.31 * p.size)
-    const goal = new V(side * (seam * 0.974), 0.058 * k, 0.066 * k).applyQuaternion(pelvisQ).add(pelvis)
-    solve(goal, local(side * (0.46 - 0.41 * w.tuck[right ? 0 : 1]), 0.18, -1), pocket)
+    // Leave the heel of the hand and the cuff above the pocket. The
+    // fingers slide in along the diagonal stitching as the wrist rolls.
+    const goal = pocketSeam(p, side)[1]
+    goal.x += side * (p.tucked ? 0.024 : 0.036) * k
+    goal.y += 0.041 * k
+    goal.z += 0.026 * k
+    solve(goal.applyQuaternion(pelvisQ).add(pelvis), local(side * (0.37 - 0.34 * tuck), 0.18, -1), pocket)
     palm = pelvisQ
       .clone()
       .multiply(turn(0, 0, 1, -side * 0.55))
@@ -135,12 +140,14 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
     weight = 1
   }
 
-  const pole = local(side * 0.72, -0.72, -0.9)
+  // Turn the free elbow in when a passer comes alongside a phone check
+  // or crouch. Keep the hand carrying the phone on its exact target.
+  const pole = local(side * (0.72 - 0.4 * tuck * (right ? g.reading : g.bend)), -0.72, -0.9)
   if (right && frame.device) {
     solve(frame.device.wrist, pole, frame.device.weight)
   } else if (g.reach) {
     const [, , , , , , , , lx, ly, lz] = g.reach
-    solve(local(lx, ly, lz).add(pos), pole, g.bend)
+    solve(local(lx - 0.044 * tuck, ly, lz).add(pos), pole, g.bend)
   }
 
   return { palm, weight, close }

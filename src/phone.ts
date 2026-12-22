@@ -6,9 +6,7 @@ export const phoneHeight = 0.157
 
 // The stitching and the insertion target share the same pelvis-local seam.
 export function pocketSeam(p: Person, side: number) {
-  const k = p.scale
-  const seat = (p.hip + 0.095 * k) * (0.69 + 0.31 * p.size)
-  const d = k * (0.66 + 0.34 * p.size)
+  const { scale: k, seat, depth: d } = p
   return [
     new T.Vector3(side * seat * 0.68, 0.089 * k, 0.085 * d),
     new T.Vector3(side * seat * 0.94, 0.014 * k, 0.051 * d),

@@ -32,10 +32,16 @@ export class Skin {
   // Each row winds around the girth. Connect successive rows with shared
   // normals. Shape and clothing functions can vary every sample independently.
   surface(cols: number, rows: number, point: (a: number, i: number) => SurfacePoint) {
+    this.panel(cols, rows, (j, i) => point((2 * pi * j) / cols, i), true)
+  }
+  // Open panels can run over a shoulder or along a strap without closing
+  // the two edges across the armhole.
+  panel(cols: number, rows: number, point: (j: number, i: number) => SurfacePoint, wrap = false) {
     const start = this.positions.length / 3
+    const stride = wrap ? cols : cols + 1
     for (let i = 0; i <= rows; i++)
-      for (let j = 0; j < cols; j++) {
-        const { x, y, z, c, bind } = point((2 * pi * j) / cols, i)
+      for (let j = 0; j < stride; j++) {
+        const { x, y, z, c, bind } = point(j, i)
         const [one, two, w] = typeof bind === 'number' ? [bind, bind, 0] : bind
         const base = this.rest[one]
         this.positions.push(x + base.x, y + base.y, z + base.z)
@@ -43,10 +49,10 @@ export class Skin {
         this.colors.push(rgb.r, rgb.g, rgb.b)
         this.weights.push(1 - w, w, 0, 0)
         this.joints.push(one, two, 0, 0)
-        if (i !== rows) {
-          const a = start + i * cols + j,
-            b = start + i * cols + ((j + 1) % cols)
-          this.indices.push(a, b, a + cols, b, b + cols, a + cols)
+        if (i !== rows && j < cols) {
+          const a = start + i * stride + j,
+            b = start + i * stride + ((j + 1) % stride)
+          this.indices.push(a, b, a + stride, b, b + stride, a + stride)
         }
       }
   }

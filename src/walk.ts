@@ -1,5 +1,5 @@
 import { Vector3 as V, Quaternion as Q, Euler } from 'three'
-import { clamp, drift, mix, smooth } from './identity'
+import { clamp, drift, mix, smooth, type Person } from './identity'
 import type { Sample } from './motion'
 import { Walker } from './crowd'
 import { aimArm, gesture, twoLink, pickupWrist, phoneTarget, phonePose } from './actions'
@@ -78,6 +78,63 @@ function footPose(w: Walker, side: number, motion: Sample) {
   const free = smooth(0.04, 0.41, u) * (1 - smooth(0.63, 1, u))
   const flex = motion[`${leg}Knee`] * smooth(0, 0.85, travel) * smooth(0.05, 0.5, u) * 0.88
   return { ankle, q, joint, toeQ: rot(yaw, toePitch), contact, pivot, planted: u === 0, yaw, free, flex }
+}
+
+// Fit the free swing to the moving silhouette, in heading space with
+// positive X pointing out from either hip. Rotate the links, never translate
+// the wrist. As the hand swings clear fore/aft it can cross back in naturally.
+function swingClearance(
+  p: Person,
+  shoulder: V,
+  hip: V,
+  knee: V,
+  pitch: number,
+  flare: number,
+  forePitch: number,
+  foreSide: number,
+  curl: number,
+  tuck: number,
+) {
+  const { arm, forearm, scale: k, sleeve } = p
+  const cloth = k * p.fit * (0.53 + 0.47 * p.size)
+  const elbowZ = shoulder.z - arm * sin(pitch) * cos(flare)
+  const elbowY = shoulder.y - arm * cos(pitch) * cos(flare)
+  const room = (y: number, z: number, pad: number) => {
+    const ribs = mix(p.midriff, p.socket - 0.026 * sleeve, smooth(0.19 * k, p.trunk - 0.143 * sleeve, y))
+    const seat = mix(p.seat, ribs, smooth(0, 0.19 * k, y))
+    const hem = p.tucked ? 0 : 0.025 * k * smooth(0, 0.055 * k, y) * smooth(0.19 * k, 0.08 * k, y)
+    const torso = seat + hem + pad - 0.46 * (seat + pad) * (z / (0.155 * p.depth + pad)) ** 2
+    const t = clamp((hip.y - y) / Math.max(0.2, hip.y - knee.y))
+    const dz = z - mix(hip.z, knee.z, t)
+    const radius = mix(0.106, 0.089, t) * cloth + pad
+    const thigh = mix(hip.x, knee.x, t) + radius * (1 - 0.45 * (dz / (0.13 * cloth + pad)) ** 2)
+    return mix(torso, thigh, smooth(0.016 * k, -0.098 * k, y))
+  }
+  const outer = (x: number, at: number) => smoothMax(x, at, 0.046 * k)
+  const elbow = outer(shoulder.x + arm * sin(flare), room(elbowY, elbowZ, 0.055 * sleeve))
+  const y = elbowY - forearm * cos(forePitch) * cos(foreSide)
+  const z = elbowZ - forearm * sin(forePitch) * cos(foreSide)
+  const wrist = elbow + forearm * sin(foreSide)
+  // Test the forearm, palm and curled fingertips independently. Convert
+  // each required clearance to a lateral wrist target by its lever length.
+  const mid = room((elbowY + y) * 0.5, (elbowZ + z) * 0.5, (p.bag ? 0.062 : 0.057) * sleeve)
+  const palm = room(y - 0.072 * k * cos(forePitch), z - 0.072 * k * sin(forePitch), 0.038 * k)
+  const tip = room(
+    y - 0.14 * k * cos(forePitch),
+    z - 0.14 * k * sin(forePitch),
+    k * (0.021 + 0.071 * curl + 0.007 * tuck),
+  )
+  let limit = room(y, z, (p.bag ? 0.041 : 0.034) * k)
+  limit = outer(limit, mix(elbow, palm, forearm / (forearm + 0.064 * k)))
+  limit = outer(limit, mix(elbow, tip, forearm / (forearm + 0.13 * k)))
+  const out = outer(wrist, limit) - wrist
+  // Share a correction across the elbow and wrist to avoid a flick
+  // of the hand when the bulk of the sleeve brushes the waistband.
+  const gap = outer(0, mid - (elbow + wrist + out) * 0.5)
+  const upper = elbow + 0.13 * out + 0.79 * gap
+  const hand = wrist + 1.033 * out + 0.57 * gap
+  const angle = (x: number) => Math.asin(clamp(x, -0.8, 0.8))
+  return { flare: angle((upper - shoulder.x) / arm), foreSide: angle((hand - upper) / forearm) }
 }
 
 export function pose(w: Walker) {
@@ -192,7 +249,7 @@ export function pose(w: Walker) {
   // Make up for different arm lengths by sinking farther into the knees.
   // Both prints stay fixed while the hand closes on the ground target.
   if (take) {
-    const shoulder = new V(-p.shoulder, -0.014, 0.009).applyQuaternion(chestQ).add(chest)
+    const shoulder = new V(-p.socket, -0.014, 0.009).applyQuaternion(chestQ).add(chest)
     const target = pickupWrist.clone().multiplyScalar(p.scale).applyQuaternion(facing).add(pos)
     const offset = shoulder.sub(target)
     const maxY = Math.sqrt(Math.max(0, (p.arm + p.forearm - 0.025) ** 2 - offset.x ** 2 - offset.z ** 2))
@@ -228,36 +285,76 @@ export function pose(w: Walker) {
       ),
     )
   head.y -= 0.18 * rise
+  const localQ = facing.clone().invert()
+  const local = (point: V, side: number) => {
+    const v = point.clone().sub(pelvis).applyQuaternion(localQ)
+    v.x *= side
+    return v
+  }
   const device = phoneTarget(w, g, pos, facing, pelvis, pelvisQ)
   const limbs = sides.map((s, i) => {
     const hip = hips[i].add(pelvis)
     const foot = feet[i]
     const kneeYaw = yaw + 0.43 * delta(yaw, foot.yaw) + s * (0.16 * bend + (seated ? 0.14 : 0))
     const knee = twoLink(hip, foot.ankle, forward(kneeYaw), p.thigh, p.shin)
-    const shoulder = new V(s * p.shoulder, -0.014, 0.009).applyQuaternion(chestQ).add(chest)
     const strap = s === 1 ? smooth(0, 1, w.strap) : 0
     const side = s > 0 ? 'Left' : 'Right'
     const arm = motion[`${side}Upper`]
     const fore = motion[`${side}Fore`]
     const armPhase = ((arm - 0.14) * drive) / 0.27
-    const tuck = Math.max(w.tuck[i], s * w.caution)
-    const amplitude = (1 - 0.65 * tuck) * (p.swing / 0.29) * energy * (1 + s * p.asym + 0.11 * slow(19 + i))
-    const armPitch = mix(
-      0.14 + (arm - 0.14) * amplitude + 0.025 * slow(21 + i),
-      0.24 + 0.026 * armPhase,
-      strap,
+    const tuck = w.armTuck[i]
+    // Each arm has its own slow rhythm. A small elbow draw leads the
+    // wrist roll, and the fingers close gently as the arm relaxes.
+    const tone = slow(64 + i, 0.57)
+    const lift = smooth(0.26, 0.87, tone)
+    const trail = sin(wave - 0.43 - p.lag) * s * drive
+    const free = (1 - bend) * (1 - strap) * (s < 0 ? 1 - g.reading : 1)
+    const shoulder = new V(
+      s * p.socket,
+      -0.014 + free * p.scale * (0.005 * lift - 0.003 * trail + 0.003 * tuck),
+      0.009 + free * p.scale * (0.009 * tuck - 0.006 * armPhase),
     )
-    const flare =
-      s * (0.13 + p.bend - 0.159 * tuck) + motion[`${side}UpperSide`] * drive * 0.72 + 0.016 * slow(27 + i)
+      .applyQuaternion(chestQ)
+      .add(chest)
+    const amplitude = (1 - 0.65 * tuck) * (p.swing / 0.29) * energy * (1 + s * p.asym + 0.11 * slow(19 + i))
+    const origin = local(shoulder, s)
+    // In a squeeze, guide the elbow back along the ribs. Compensate for
+    // chest rotation so the hand stays near the rear of the hip.
+    const armPitch = mix(
+      0.14 + (arm - 0.14) * amplitude + 0.025 * slow(21 + i) - 0.052 * lift,
+      0.445 + 0.065 * armPhase + (0.66 * origin.z) / p.arm,
+      tuck,
+    )
+    const flex =
+      mix(p.flex, (arm - fore) * 0.8 + (p.flex - 0.19) * 0.55, drive) +
+      0.044 * slow(23 + i) +
+      0.15 * lift +
+      0.039 * trail
+    const forePitch = mix(
+      armPitch - flex,
+      -0.122 + 0.055 * armPhase + 0.034 * trail + (0.26 * origin.z) / p.forearm,
+      tuck,
+    )
+    let curl = mix(0.35 - 0.13 * armPhase + 0.12 * slow(32 + i) + 0.11 * lift, 1.04, strap)
+    const angles = swingClearance(
+      p,
+      origin,
+      local(hip, s),
+      local(knee, s),
+      armPitch,
+      0.111 + p.bend - 0.096 * tuck + s * motion[`${side}UpperSide`] * drive * 0.61 + 0.023 * slow(27 + i),
+      forePitch,
+      -0.038 - 0.038 * tuck + s * motion[`${side}ForeSide`] * drive * 0.53,
+      curl,
+      tuck,
+    )
+    const upperQ = rot(yaw, armPitch, s * angles.flare)
+    const foreQ = rot(yaw, forePitch, s * angles.foreSide)
     // The hand on a backpack strap travels with the rib cage in a crouch.
-    const upperQ = rot(yaw, armPitch, flare)
-    const swingFlex = mix(p.flex, (arm - fore) * 0.8 + (p.flex - 0.19) * 0.55, drive) + 0.044 * slow(23 + i)
-    const flex = mix(swingFlex, 2.49, strap)
-    const foreSide = -s * (0.045 + 0.2 * tuck) + motion[`${side}ForeSide`] * drive * 0.68
-    const foreQ = rot(yaw, armPitch - flex - 0.33 * tuck, foreSide)
     if (strap) {
-      upperQ.slerp(chestQ.clone().multiply(rot(0, armPitch, s * 0.039)), strap)
-      foreQ.slerp(chestQ.clone().multiply(rot(-s * 0.29, armPitch - flex, -s * 0.059)), strap)
+      const pull = 0.24 + 0.026 * armPhase + 0.018 * tone
+      upperQ.slerp(chestQ.clone().multiply(rot(0, pull, s * 0.075)), strap)
+      foreQ.slerp(chestQ.clone().multiply(rot(-s * 0.29, pull - 2.49, -s * 0.059)), strap)
     }
     const directed = s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated
     const restHand =
@@ -281,7 +378,11 @@ export function pose(w: Walker) {
     const handQ = foreQ
       .clone()
       .multiply(
-        rot(-s * 0.21, mix(0.11, -0.68, strap) + 0.078 * s * sin(wave - 0.43 - p.lag) * drive, 0.065 * s),
+        rot(
+          -s * (0.21 + free * (0.084 * trail + 0.13 * slow(70 + i, 0.56))),
+          mix(0.095 + 0.082 * trail - 0.072 * tone, -0.68, strap),
+          s * (0.051 + 0.033 * tone - 0.067 * tuck * free),
+        ),
       )
     const texting = s < 0 ? g.reading : 0
     const handWeight = (restHand?.weight ?? 0) * (1 - Math.max(bend, texting, s < 0 ? g.carrying : 0))
@@ -290,7 +391,6 @@ export function pose(w: Walker) {
     if (restHand) handQ.slerp(restHand.palm, strap ? smooth(0.48, 1, handWeight) : handWeight)
     if (s < 0 && device) handQ.slerp(device.palm, Math.max(g.reading, g.carrying))
     const pinch = s < 0 ? g.grasp : 0
-    let curl = mix(0.34 - 0.16 * armPhase + 0.14 * slow(32 + i), 1.04, strap)
     if (restHand) curl = mix(curl, restHand.close, handWeight)
     curl = mix(curl, 0.49, texting)
     return {
@@ -311,6 +411,14 @@ export function pose(w: Walker) {
     }
   })
   const phone = phonePose(device, limbs[0].wrist, p.scale)
-  return { phone, pos, yaw, pelvis, pelvisQ, spine, chest, chestQ, head, headQ, limbs }
+  // The loose hem trails the weight transfer by part of a step.
+  const hemQ = pelvisQ.clone().slerp(chestQ, p.tucked ? 0.08 : 0.32)
+  if (!p.tucked) {
+    const swing = wave - p.lag
+    hemQ.multiply(
+      rot(0.041 * sin(swing) * energy, 0.014 * cos(2 * swing) * drive, 0.025 * cos(swing) * drive),
+    )
+  }
+  return { phone, pos, yaw, pelvis, pelvisQ, hemQ, spine, chest, chestQ, head, headQ, limbs }
 }
 export type Pose = ReturnType<typeof pose>

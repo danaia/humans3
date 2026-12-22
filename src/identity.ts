@@ -107,6 +107,14 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   const [shirt, pants, shoe] = wardrobe[outfit]
   const hair = wardrobe[outfit < 8 ? face : outfit][3]
   const pace = 1 + 0.095 * athletic - 0.105 * mass + 0.09 * (0.5 - patience) - Math.abs(favor) * 0.48
+  // Shared by the pattern, the pocket opening and the arm clearance solve.
+  const jacket = [0, 3, 5, 6, 8, 10, 12, 16].includes(outfit)
+  const tucked = [0, 2, 4, 7].includes(face)
+  const socket = shoulder * (feminine ? 0.965 : 0.91)
+  const seat = (hip + 0.095 * scale) * (0.69 + 0.31 * size)
+  const waist = (feminine ? 0.137 : 0.159) * scale * size
+  const depth = scale * (0.66 + 0.34 * size)
+  const sleeve = scale * (0.57 + 0.43 * size + 0.095 * athletic) * (feminine ? 0.93 : 1.02)
   return {
     ...character,
     seed,
@@ -125,6 +133,14 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     size,
     hip,
     shoulder,
+    socket,
+    midriff: Math.max(waist * (jacket ? 1.09 : 1.01), socket * 0.81),
+    seat,
+    waist,
+    depth,
+    sleeve,
+    jacket,
+    tucked,
     thigh,
     shin: legs - thigh,
     legs,

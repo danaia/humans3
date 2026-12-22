@@ -1,4 +1,4 @@
-import { Vector3 as V } from 'three'
+import { Line3, Vector3 as V } from 'three'
 import { cast } from '../src/identity'
 import { Walker, closePass, population, walkAround, handStyles } from '../src/crowd'
 import { pocketSeam, phoneHeight } from '../src/phone'
@@ -9,6 +9,37 @@ const makeCrowd = (seed: number) => cast(seed).map((p, i) => new Walker(p, i))
 const first = makeCrowd(1)
 if (first.length < 18 || new Set(first.map((w) => w.p.build)).size < 5) throw Error('Missing body variety')
 if (new Set(first.map((w) => w.p.temperament)).size < 4) throw Error('Missing temperaments')
+
+// Natural rests should be occasional and release on their own. A deliberate
+// pocket pose is tested separately from the free hand's clearance.
+const resting = makeCrowd(1).filter((w) => w.pocket || w.leftPocket)
+if (resting.length > 3 || resting.some((w) => w.pocket && w.leftPocket))
+  throw Error('Too many habitual pocket poses')
+for (const w of resting) {
+  w.automatic = false
+  for (let n = 0; n < 7 / dt; n++) w.tick(dt, [])
+  if (w.pocket || w.leftPocket) throw Error('Hand stayed in pocket')
+}
+
+let handGap = Infinity
+for (const w of makeCrowd(1)) {
+  w.setHands('Free swing', true)
+  const { scale, size, fit } = w.p
+  for (let n = 0; n < 120; n++) {
+    w.tick(1 / 60, [])
+    // Sample both sides from open street through a tight squeeze.
+    w.armTuck.fill((n % 3) * 0.5)
+    for (const l of pose(w).limbs) {
+      const thigh = new Line3(l.hip, l.knee)
+      for (const reach of [0, 0.078, 0.144]) {
+        const point = new V(0, -reach * scale, 0).applyQuaternion(l.handQ).add(l.wrist)
+        const axis = thigh.closestPointToPoint(point, true, new V())
+        handGap = Math.min(handGap, point.distanceTo(axis) / (scale * fit * (0.53 + 0.47 * size)))
+      }
+    }
+  }
+}
+if (!(handGap > 0.125)) throw Error('Free hand crossed the upper thigh')
 
 // Measure motion between rendered positions. A planted final foot should
 // still have a short approach, with no sudden loss of forward velocity.

@@ -169,6 +169,7 @@ export class Walker {
   // Keep separate clearances for the two arms. A person can be threading
   // a gap with someone close on each side, even while looking at just one.
   readonly tuck = [0, 0]
+  readonly armTuck = [0, 0]
   private armGoal = [0, 0]
   peer: Walker | null = null
   private until = 0
@@ -675,23 +676,20 @@ export class Walker {
   private updateHands(blend: number) {
     const { p, handStyle: style } = this
     const natural = style === 'Natural'
-    const calm = p.temperament === 'Easygoing'
-    const pocket =
-      style === 'One pocket' ||
-      style === 'Both pockets' ||
-      (natural && ((calm && p.phase < 0.68) || p.temperament === 'Focused'))
-    const both = style === 'Both pockets' || (natural && calm && p.phase > 0.31 && p.phase < 0.62)
-    const adjusts = natural && p.temperament === 'Observant' && !p.bag
-    const beat = sin(this.time * (0.48 + p.attention * 0.2) + p.phase * 21)
-    const chest =
-      style === 'Hand to chest' ? 1 : adjusts ? Math.max(smooth(0.53, 0.93, beat), 0.86 * this.settled) : 0
+    const free = natural && !this.station && !p.bag && !this.action
+    // A pocket is a short rest for one hand. Offset each person's window
+    // so they resume swinging independently, even in a synchronized crowd.
+    const cycle = (this.time / (21 + 10 * p.patience) + p.phase) % 1
+    const rest = free && (p.temperament === 'Easygoing' || p.temperament === 'Focused') && cycle < 0.19
+    const both = style === 'Both pockets'
+    const pocket = both || style === 'One pocket' || (rest && p.asym >= 0)
+    const adjusts = free && p.temperament === 'Observant'
+    const beat = sin(this.time * (0.33 + p.attention * 0.17) + p.phase * 21)
+    const chest = style === 'Hand to chest' ? 1 : adjusts ? smooth(0.86, 0.995, beat) : 0
     const move = (v: number, target: number) => v + clamp(target - v, -blend, blend)
-    this.strap = move(this.strap, Number(p.bag && style !== 'Free swing'))
+    this.strap = move(this.strap, Number(p.bag && style !== 'Free swing' && !both))
     this.pocket = move(this.pocket, Number(pocket && !this.station))
-    this.leftPocket = move(
-      this.leftPocket,
-      Number(both || (!!this.station && !this.station.seated && !p.bag)),
-    )
+    this.leftPocket = move(this.leftPocket, Number(both || (rest && p.asym < 0)))
     this.chestHand = move(this.chestHand, this.station ? 0 : chest)
   }
   get avoiding() {
@@ -731,6 +729,12 @@ export class Walker {
       this.closeGoal * (1 - 0.88 * Math.min(...this.tuck)),
       1 - Math.exp(-dt * 6.5),
     )
+    // A newly noticed passer changes the target immediately. The upper
+    // arm follows the shoulder with a short lag, avoiding a wrist jerk.
+    for (let i = 0; i < 2; i++) {
+      const target = Math.max(this.tuck[i], i ? this.caution : -this.caution)
+      this.armTuck[i] = mix(this.armTuck[i], target, 1 - Math.exp(-dt * 17))
+    }
     this.settled = mix(
       this.settled,
       this.speed < 0.15 ? 1 : 0,
