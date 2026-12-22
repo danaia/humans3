@@ -76,6 +76,45 @@ if (slip > 0.005 || minY < -0.0001 || lengthError > 1e-5) throw Error('Invalid w
 if (near < 0.5 || peak > 6.5) throw Error('Crowd separation or joint continuity regression')
 if (kneeAcceleration99 > 38) throw Error('Abrupt knee acceleration')
 
+// Give every build the same empty straight crossing. Sample both legs
+// through weight transfer, away from short evasive steps and turns.
+const strike: number[] = [], support: number[] = [], sway: number[] = []
+let headEnergy = 0, samples = 0
+const mean = (a: number[]) => a.reduce((sum, n) => sum + n, 0) / a.length
+for (let seed = 1; seed <= 5; seed++) {
+  for (const p of cast(seed)) {
+    const w = new Walker(p, 0)
+    w.automatic = false
+    w.setHands('Free swing', true)
+    let last = pose(w), velocity: V | undefined
+    const offsets: number[] = []
+    while (w.time < 3) {
+      w.tick(dt, [])
+      if (Math.abs(w.next.yaw - w.now.yaw) > 0.1) break
+      const frame = pose(w)
+      offsets.push(frame.pelvis.z - frame.pos.z)
+      const { hip, knee, foot } = frame.limbs[w.now.side < 0 ? 0 : 1]
+      const flex = knee.clone().sub(hip).angleTo(foot.ankle.clone().sub(knee)) * 180 / Math.PI
+      if (w.phase < 0.035) strike.push(flex)
+      if (Math.abs(w.phase - 0.65) < 0.04) support.push(flex)
+      const v = frame.head.clone().sub(last.head).divideScalar(dt)
+      if (velocity) {
+        headEnergy += v.distanceToSquared(velocity) / (dt * dt)
+        samples++
+      }
+      velocity = v
+      last = frame
+    }
+    sway.push(Math.max(...offsets) - Math.min(...offsets))
+  }
+}
+const headRms = Math.sqrt(headEnergy / samples)
+console.log({ strikeDegrees: mean(strike), supportDegrees: mean(support), sway: mean(sway), headRms })
+if (!(mean(strike) < 21 && mean(support) > 6 && mean(support) < 16 && mean(strike) > mean(support)))
+  throw Error('Lost knee extension or locked the loaded leg')
+if (!(mean(sway) > 0.03 && mean(sway) < 0.07 && headRms < 2.6))
+  throw Error('Excessive head acceleration or unnatural weight transfer')
+
 // The default cast spans all six takes. Check their phase alignment so a
 // new take with reversed feet or fixed arms cannot silently enter the blend.
 for (const person of cast(1)) {

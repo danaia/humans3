@@ -39,9 +39,14 @@ function footPose(w: Walker, side: number, motion: Sample) {
   // Between them the shoe rests flat, suppressing noise in the source take.
   const roll = smooth(0.57, 0.87, age) * power
   const landing = (1 - smooth(0.05, 0.24, age) + smooth(1.56, 1.77, age)) * b.move
-  const pitch =
-    p.lift *
-    (0.85 * (0.56 + 0.44 * stride) * Math.max(0, angle) * roll + 0.76 * stride * Math.min(0, angle) * landing)
+  // Cross through level smoothly in flight. During contact the pivot
+  // must rest exactly on the heel or ball of the shoe.
+  const flightArc = sin(pi * u)
+  const rocker = (x: number) => smoothMax(0, x, 0.19 * flightArc)
+  const push = 0.09 * smooth(0.67, 1, age) * smooth(1.33, 1, age)
+  const pitch = (0.7 + 0.3 * p.lift) * (
+    (0.83 + 0.16 * stride) * (rocker(angle) + push) * roll - 0.9 * stride * rocker(-angle) * landing
+  )
   const toePitch = pitch > 0 ? pitch * smooth(0, 0.56, u) : pitch
   // Lead a change of direction with the unweighted toe. The supporting
   // shoe keeps its previous heading until it leaves the ground.
@@ -55,32 +60,36 @@ function footPose(w: Walker, side: number, motion: Sample) {
   // Reconstruct the model's forward ankle travel in units of a stride.
   // Ease its endpoints to the two planned, immovable prints.
   const travel = a.print.distanceTo(b.print)
-  const arc = sin(pi * u) ** 2
+  const arc = flightArc ** 2
   const model = age / 2 - 0.25 + motion[`${leg}Reach`] - offset / (1.6 * p.legs)
-  const ease = smooth(0, 1, u) - 2.5 * u ** 2 * (1 - u) ** 3
-  const h = mix(ease, model, 0.85 * arc * smooth(0.2, 0.7, travel))
+  const ease = smooth(0, 1, u) - 1.75 * u ** 2 * (1 - u) ** 3
+  const h = mix(ease, model, 0.53 * arc * smooth(0.2, 0.7, travel))
   const ankle = a.print.clone().lerp(b.print, h).addScaledVector(forward(yaw), offset)
-  ankle.addScaledVector(
-    across(yaw),
-    side * (0.031 + 0.015 * pivoting) * (1 - w.tuck[side < 0 ? 0 : 1]) * arc * smooth(0, 0.52, travel),
-  )
+  const sweep = clamp(side * motion[`${leg}Sweep`] * p.scale, -0.018, 0.048)
+  const lateral = (0.018 + 0.54 * sweep + 0.018 * pivoting) * (1 - w.tuck[side < 0 ? 0 : 1])
+  ankle.addScaledVector(across(yaw), side * lateral * arc * smooth(0, 0.52, travel))
 
   // Blend heel and toe clearance while airborne. A hard switch as pitch
   // crosses zero would snap the ankle up and send a jolt through the knee.
-  const air = arc * smooth(0.01, 0.25, travel)
+  const clearance = smooth(0.01, 0.25, travel)
+  const air = arc * clearance
   const tip = ball * sin(pitch) + (toe - ball) * smoothMax(0, sin(toePitch), 0.24 * air)
-  const floor = sole * cos(pitch) + smoothMax(heel * sin(pitch), tip, 0.064 * air)
+  const floor = sole * cos(pitch) + smoothMax(heel * sin(pitch), tip, 0.088 * air)
   // Gathering the feet after yielding can be much shorter than the last
   // stride. Keep the free shoe low on that small recovery step.
   const swing = Math.min(Math.max(a.move, b.move), 0.12 + travel / (1.85 * p.step))
-  const lift = sole + p.lift * motion[`${leg}Lift`] * swing
-  ankle.y = p.foot * (floor + air * smoothMax(0.013, lift - floor, 0.025))
+  // Most of the model's ankle lift comes from rolling over the toes.
+  // Fit the remaining clearance between takeoff and landing.
+  const lift = sole + motion[`${leg}Lift`] * swing * (0.49 + 0.21 * p.lift)
+  const flight = smooth(0, 0.3, u) * smooth(1, 0.75, u) * clearance
+  ankle.y = p.foot * (floor + flight * smoothMax(0.013, lift - floor, 0.039))
   const q = rot(yaw, pitch)
   const joint = new V(0, -sole * p.foot, ball * p.foot).applyQuaternion(q).add(ankle)
   const contact = new V(0, -sole * p.foot, pivot * p.foot).applyQuaternion(q).add(ankle)
-  const free = smooth(0.04, 0.41, u) * (1 - smooth(0.63, 1, u))
-  const flex = motion[`${leg}Knee`] * smooth(0, 0.85, travel) * smooth(0.05, 0.5, u) * 0.88
-  return { ankle, q, joint, toeQ: rot(yaw, toePitch), contact, pivot, planted: u === 0, yaw, free, flex }
+  const free = smooth(0.025, 0.4, u) * smooth(1, 0.62, u)
+  const flex = motion[`${leg}Knee`]
+  const pole = motion[`${leg}Pole`]
+  return { ankle, q, joint, toeQ: rot(yaw, toePitch), contact, pivot, planted: u === 0, yaw, free, flex, pole, swing }
 }
 
 // Fit the free swing to the moving silhouette, in heading space with
@@ -189,11 +198,10 @@ export function pose(w: Walker) {
   // millimetres farther over that leg while the rib cage counterbalances.
   const weight = (1 + 0.19 * p.mass - 0.12 * p.agility) * (1 + 0.14 * slow(52, 0.54))
   const load = sin(wave - 0.18) * drive * weight
-  const settle = (0.5 + 0.5 * cos(2 * wave - 0.64)) * drive * weight
   const pivot = clamp(0.52 * headLead, -0.24, 0.24) * drive
   const shift =
-    motion.shift * (p.shift / 0.035) * drive * (1 + 0.1 * slow(9)) +
-    0.006 * load +
+    motion.shift * (0.5 + p.shift / 0.083) * drive * (1 + 0.07 * slow(9)) +
+    0.002 * load +
     p.favor * drive * (0.075 - 0.062 * cos(2 * wave)) +
     0.023 * scan -
     0.016 * w.caution +
@@ -202,7 +210,7 @@ export function pose(w: Walker) {
     0.024 * now.side * (loading - unloading) +
     (1 - drive) * 0.012 * slow(29, 0.39) +
     g.reading * (g.check?.[0] ?? 0) * 0.6
-  const surge = motion.surge * 0.58 * energy + (0.021 * brake - 0.012 * w.acceleration) * p.scale
+  const surge = motion.surge * 0.34 * energy + (0.021 * brake - 0.012 * w.acceleration) * p.scale
   const pelvis = pos.clone().addScaledVector(across(yaw), shift).addScaledVector(forward(yaw), surge)
   // A sudden yield cancels the next footfall. Continue at the incoming
   // velocity at contact, then absorb it over the planted leg within this step.
@@ -210,19 +218,20 @@ export function pose(w: Walker) {
   if (take)
     pelvis.lerp(new V(take[0], 0, take[2]).multiplyScalar(p.scale).applyQuaternion(facing).add(pos), bend)
   const tilt =
-    motion.hipRoll * (p.roll / 0.086) * drive +
-    0.014 * load +
+    motion.hipRoll * (0.35 + p.roll / 0.13) * drive +
+    0.005 * load +
     0.018 * slow(31, 0.42) * (1 - drive) +
     balance * 0.82
+  const hipTurn = motion.hipYaw * (0.53 + p.twist / 0.24) * energy
   const pelvisQ = rot(
-    yaw + motion.hipYaw * (p.twist / 0.11) * energy + 0.34 * pivot + 0.082 * w.caution * (1 - bend),
+    yaw + hipTurn + 0.28 * pivot + 0.082 * w.caution * (1 - bend),
     0.04 + motion.lean * drive + 0.6 * bend * (take?.[3] ?? 0),
     tilt,
   )
   const hips = sides.map((s) => new V(p.hip * s, 0, 0).applyQuaternion(pelvisQ))
   const feet = sides.map((s) => footPose(w, s, motion))
-  const rise = motion.rise * (p.rise / 0.044) * drive * (0.89 - 0.1 * blocked)
-  let y = p.legs * 0.992 + sole * p.foot - 0.006 + (rise - 0.017 * drive) * reach - 0.004 * settle
+  const rise = motion.rise * (p.rise / 0.044) * drive * (0.95 - 0.1 * blocked)
+  let y = p.legs * 0.992 + sole * p.foot - 0.006 + (rise - 0.007 * drive) * reach
   if (seated) y = 0.425 + 0.099 * p.scale
   else y += rest * (0.009 + 0.006 * p.agility - 0.009 * blocked) - 0.011 * brake
   if (take) y = mix(y, take[1] * p.scale, bend)
@@ -238,22 +247,27 @@ export function pose(w: Walker) {
     const hold = smooth(0, p.support + 0.04, u) * smooth(0.83, p.support + 0.04, u)
     y -= gather * hold * smoothMax(0, y - height, 0.012)
   }
+  // Both legs start from the same reference pelvis. Share each reach
+  // correction between the swinging ankle and the supporting hip.
+  let drop = 0
   for (let i = 0; i < 2; i++) {
     const foot = feet[i]
     const offset = hips[i].clone().add(pelvis).sub(foot.ankle)
-    // Airborne, preserve knee flexion by lifting the shoe. During load
-    // transfer the planted shoe takes priority and the pelvis gives way.
-    const bend = 2 * p.thigh * p.shin * (1 - cos(foot.flex))
-    const lengthSq = (p.legs * 0.996) ** 2 - foot.free * bend
-    const maxHeight = Math.sqrt(Math.max(0, lengthSq - offset.x ** 2 - offset.z ** 2)) - offset.y
-    const correction = smoothMax(0, y - maxHeight, 0.034 - 0.025 * rest)
+    // The law of cosines converts Kimodo's knee angle into a desired
+    // hip-to-ankle reach. Keep a little flex even at full extension.
+    const span = p.legs ** 2 - offset.x ** 2 - offset.z ** 2
+    const target = foot.flex * mix(0.55 * drive, 0.89 * foot.swing, foot.free)
+    const folded = 2 * p.thigh * p.shin * (1 - cos(Math.hypot(0.085, target)))
+    const limit = Math.sqrt(Math.max(0, span - folded)) - offset.y
+    const correction = smoothMax(0, y - limit, mix(0.026, 0.009, rest))
     const lift = foot.free * correction
+    // A smooth upper bound avoids switching abruptly between legs.
+    drop = Math.hypot(drop, correction - lift)
     foot.ankle.y += lift
     foot.joint.y += lift
     foot.contact.y += lift
-    y -= correction - lift
   }
-  pelvis.y = y
+  pelvis.y = y - drop
 
   const sway =
     motion.sway * upperDrive +
@@ -273,8 +287,11 @@ export function pose(w: Walker) {
     0.035 * brake
   pitch += (g.check?.[3] ?? 0) * g.reading * 0.82 + (seated ? 0.16 : 0) + 0.011 * rest * slow(45)
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
+  // Short shuffling steps turn the trunk together. A full stride lets
+  // the shoulders counter-rotate and start a change of heading first.
+  const strideTurn = smooth(0.32, 1, reach * upperDrive)
   const twist =
-    motion.chestYaw * upperEnergy * (1 + 0.1 * slow(33)) +
+    mix(hipTurn, motion.chestYaw * upperEnergy, 0.68 + 0.32 * strideTurn) * (1 + 0.08 * slow(33)) +
     (w.dialogue ? 0.21 : 0.08) * w.attention.headYaw * (1 - bend) * (1 - g.reading) +
     0.28 * scan +
     (take?.[4] ?? 0) * bend +
@@ -282,7 +299,7 @@ export function pose(w: Walker) {
     0.062 * rest * slow(43, 0.48) +
     g.reading * (g.check?.[4] ?? 0) * 0.64
   const roll = motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance
-  const chestQ = rot(yaw + twist + 0.024 * slow(13) + 0.35 * pivot, pitch, roll)
+  const chestQ = rot(yaw + twist + 0.021 * slow(13) + 0.48 * pivot, pitch, roll)
   // The lower back curves slightly forward, then the rib cage settles
   // back above the hips. Release that counter-curve during a full bend.
   const lumbar = p.scale * 0.012 * (1 - bend)
@@ -291,9 +308,14 @@ export function pose(w: Walker) {
     .add(
       new V(0, p.trunk * 0.34, lumbar).applyQuaternion(rot(yaw, pitch * (0.58 + 0.34 * bend), sway * 0.55)),
     )
+  // Let the lumbar and thoracic segments absorb part of the contact
+  // correction so a long step doesn't pull the eyes down with the hips.
+  const absorb = 0.016 * Math.tanh(drop / 0.02) * drive
+  spine.y += 0.4 * absorb
   const chest = spine
     .clone()
     .add(new V(0, p.trunk * 0.66 + 0.0035 * breath, -lumbar).applyQuaternion(rot(yaw, pitch, sway)))
+  chest.y += 0.6 * absorb
   // Make up for different arm lengths by sinking farther into the knees.
   // Both prints stay fixed while the hand closes on the ground target.
   if (take) {
@@ -366,7 +388,8 @@ export function pose(w: Walker) {
   const limbs = sides.map((s, i) => {
     const hip = hips[i].add(pelvis)
     const foot = feet[i]
-    const kneeYaw = yaw + 0.43 * delta(yaw, foot.yaw) + s * (0.16 * bend + (seated ? 0.14 : 0))
+    const steering = delta(yaw, foot.yaw)
+    const kneeYaw = yaw + 0.43 * steering + 0.61 * drive * foot.pole + s * (0.16 * bend + (seated ? 0.14 : 0))
     const knee = twoLink(hip, foot.ankle, forward(kneeYaw), p.thigh, p.shin)
     const strap = s === 1 ? smooth(0, 1, w.strap) : 0
     const side = s > 0 ? 'Left' : 'Right'
@@ -396,20 +419,23 @@ export function pose(w: Walker) {
     const clavicleQ = chestQ.clone().multiply(rot(-lever * protract, 0, lever * shrug))
     const shoulder = new V(s * p.socket, -0.014, p.shoulderSet).applyQuaternion(clavicleQ).add(chest)
     const amplitude =
-      (1 - 0.65 * tuck) * (p.swing / 0.29) * upperEnergy * (1 + s * p.asym + 0.11 * slow(19 + i))
+      (1 - 0.65 * tuck) * (0.36 + p.swing / 0.49) * upperEnergy * (1 + s * p.asym + 0.09 * slow(19 + i))
     const origin = local(shoulder, s)
     // In a squeeze, guide the elbow back along the ribs. Compensate for
     // chest rotation so the hand stays near the rear of the hip.
     const armPitch = mix(
-      0.14 + (arm - 0.14) * amplitude + 0.025 * slow(21 + i) - 0.052 * lift,
+      0.14 + (arm - 0.11) * amplitude + 0.025 * slow(21 + i) - 0.052 * lift,
       0.445 + 0.065 * armPhase + (0.66 * origin.z) / p.arm,
       tuck,
     )
+    // Let the elbow open on the backswing. Carrying the forearm's
+    // delayed curve through the reversal keeps the wrist from marching.
     const flex =
-      mix(p.flex, (arm - fore) * 0.8 + (p.flex - 0.19) * 0.55, upperDrive) +
-      0.044 * slow(23 + i) +
-      0.15 * lift +
-      0.039 * trail +
+      mix(p.flex, 0.64 * (arm - fore) + 0.23 * p.flex, upperDrive) -
+      0.067 * armPhase +
+      0.035 * slow(23 + i) +
+      0.12 * lift +
+      0.028 * trail +
       0.035 * blocked
     const forePitch = mix(
       armPitch - flex,
@@ -478,6 +504,7 @@ export function pose(w: Walker) {
     return {
       hip,
       knee,
+      kneeYaw,
       foot,
       shoulder,
       clavicleQ,

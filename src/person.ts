@@ -152,9 +152,9 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
   }, { rows: [1, 2, 4, 6, 21, 22, 23, 25, 38, 46] })
   sneaker(s, ankle, tip, p)
   return (pose: Pose, i: number) => {
-    const { hip, knee, foot } = pose.limbs[i]
-    s.set(upper, hip, bone(hip, knee, pose.yaw + side * p.out * 0.55))
-    s.set(lower, knee, bone(knee, foot.ankle, pose.yaw + side * p.out * 0.68))
+    const { hip, knee, kneeYaw, foot } = pose.limbs[i]
+    s.set(upper, hip, bone(hip, knee, kneeYaw))
+    s.set(lower, knee, bone(knee, foot.ankle, kneeYaw))
     s.set(ankle, foot.ankle, foot.q)
     s.set(tip, foot.joint, foot.toeQ)
   }

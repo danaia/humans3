@@ -3,16 +3,16 @@ import json
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import detrend, find_peaks
+from scipy.signal import find_peaks
 
 # In the same order as the profiles in identity.ts. Speed in m/s and noise seed.
 TAKES = [
-    (1.40, 21),  # Elegant
-    (1.15, 22),  # Relaxed
-    (1.48, 41),  # Purposeful
+    (1.40, 55),  # Elegant
+    (1.10, 24),  # Relaxed
+    (1.32, 57),  # Purposeful
     (1.23, 33),  # Reserved
-    (1.59, 42),  # Brisk
-    (1.00, 34),  # Leisurely
+    (1.52, 53),  # Brisk
+    (1.01, 60),  # Leisurely
 ]
 
 
@@ -57,9 +57,12 @@ def bake(motion, names):
     hips, pelvis = pair("Leg")
     shoulders, chest = pair("Arm")
     spine = shoulders - hips
-    fit("shift", detrend(hips[:, 0]), center=True)
+    # Follow Kimodo's path/body split. Only the motion relative to its
+    # smoothed ground path should be layered onto a new route.
+    path = motion["smooth_root_pos"]
+    fit("shift", hips[:, 0] - path[:, 0], center=True)
     fit("rise", hips[:, 1], 4, center=True)
-    fit("surge", detrend(hips[:, 2]), center=True)
+    fit("surge", hips[:, 2] - path[:, 2], center=True)
     for key, axis in (("hip", pelvis), ("chest", chest)):
         fit(key + "Yaw", np.arctan2(-axis[:, 2], axis[:, 0]), center=True)
         fit(key + "Roll", np.arctan2(axis[:, 1], axis[:, 0]), center=True)
@@ -88,16 +91,25 @@ def bake(motion, names):
         shin = ankle - joint("Shin")
         cosine = np.sum(thigh * shin, axis=1) / (np.linalg.norm(thigh, axis=1) * np.linalg.norm(shin, axis=1))
         fit(name + "Knee", np.arccos(np.clip(cosine, -1, 1)), 5)
+        # The bend plane is ill-conditioned near extension. Its normal
+        # naturally weights the fit towards frames with a flexed knee.
+        normal = np.cross(thigh, shin)
+        fit(name + "Pole", np.arctan2(-normal[:, 2], np.maximum(0.055, normal[:, 0])))
         toe = joint("ToeBase") - ankle
         contacts = motion["foot_contacts"]
         flat = contacts[:, side * (contacts.shape[1] // 2)].astype(bool)
         if not flat.any():
             raise ValueError("No heel contacts in take")
-        pitch = np.arctan2(-toe[:, 1], toe[:, 2])
+        # Elevation is independent of toe-out. Measuring against world Z
+        # alone exaggerates toe-down rotation as the shoe turns out.
+        pitch = np.arctan2(-toe[:, 1], np.hypot(toe[:, 0], toe[:, 2]))
         fit(name + "Pitch", pitch - np.median(pitch[flat]), 6)
         fit(name + "Lift", ankle[:, 1] - np.median(ankle[flat, 1]), 6)
-        # Along-track displacement relative to a constant-speed path, in strides.
-        fit(name + "Reach", (ankle[:, 2] - hips[:, 2] + detrend(hips[:, 2])) / stride, 5, center=True)
+        # Keep the swing foot's individual sideways arc relative to the
+        # planted shoe. The runtime supplies stance width and step length.
+        lateral = ankle[:, 0] - path[:, 0]
+        fit(name + "Sweep", lateral - np.median(lateral[flat]), 4)
+        fit(name + "Reach", (ankle[:, 2] - path[:, 2]) / stride, 5, center=True)
     return curves
 
 
