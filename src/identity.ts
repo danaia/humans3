@@ -44,9 +44,44 @@ const wardrobe = [
   ['#b7a695', '#484743', '#432f23', '#86817b'],
   ['#63705a', '#2b2929', '#f3eade', '#1b1716'],
   ['#272329', '#cbbc9d', '#242122', '#b87f48'],
+  ['#516780', '#3a302a', '#e8ded0', '#4b3121'],
+  ['#893f49', '#232535', '#262024', '#312720'],
+  ['#d9c7b1', '#494737', '#7b4e32', '#925337'],
+  ['#345657', '#baa184', '#e5ddd3', '#423b31'],
+  ['#413241', '#353440', '#d6ccbe', '#161418'],
+  ['#606654', '#262632', '#756359', '#ad9582'],
+  ['#c56853', '#362d37', '#191a1f', '#251910'],
+  ['#aeaac6', '#424961', '#d9d2c4', '#776550'],
+  ['#c2cccd', '#323c45', '#523c34', '#281b14'],
+  ['#574834', '#837468', '#241a16', '#34291e'],
 ]
+
+// Body and temperament have independent random streams from the gait control.
+// The same pedestrian keeps their proportions and habits when changing style.
+function traits(seed: number) {
+  const rand = seededRandom(seed ^ 0x374fe1)
+  const build = (['Lean', 'Athletic', 'Medium', 'Broad', 'Full'] as const)[Math.floor(rand() * 5)]
+  const mass = { Lean: -0.5, Athletic: -0.16, Medium: 0, Broad: 0.53, Full: 1 }[build] + (rand() - 0.5) * 0.22
+  const athletic = build === 'Athletic' ? 1 : 0
+  const patience = rand()
+  const attention = rand()
+  const agility = clamp(0.52 + 0.25 * athletic - 0.23 * mass + (rand() - 0.5) * 0.38)
+  const favor = rand() < 0.13 ? (rand() < 0.5 ? -1 : 1) * 0.1 : 0
+  const temperament =
+    patience < 0.28
+      ? 'In a hurry'
+      : attention > 0.62
+        ? 'Observant'
+        : patience > 0.68
+          ? 'Easygoing'
+          : 'Focused'
+  return { build, mass, athletic, patience, attention, agility, favor, temperament }
+}
+
 export function identity(seed: number, face: number, style: number, outfit = face) {
   const rand = seededRandom(seed)
+  const character = traits(seed)
+  const { mass, athletic, patience, agility, favor } = character
   const vary = (a: number, b: number) => mix(a, b, rand())
   const secondary = Math.floor(rand() * walks.length)
   const other = walks[secondary]
@@ -60,17 +95,20 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   const legs = height * vary(0.476, 0.499)
   const thigh = legs * vary(0.502, 0.524)
   const foot = scale * vary(0.96, 1.05)
-  const size = vary(0.89, 1.15)
-  const hip = scale * vary(0.092, 0.103) * (feminine ? 1.04 : 1)
+  const size = vary(0.97, 1.06) + mass * 0.33
+  const hip = scale * vary(0.092, 0.103) * (feminine ? 1.04 : 1) * (1 + mass * 0.13)
   const trunk = height - legs - 0.079 * foot - 0.289 * scale
-  const shoulder = scale * vary(0.178, 0.193) * (feminine ? 0.94 : 1.1) * (0.7 + 0.3 * size)
+  const shoulder = scale * vary(0.178, 0.193) * (feminine ? 0.94 : 1.1) * (1 + 0.12 * mass + 0.13 * athletic)
   const arm = height * vary(0.17, 0.186)
   const forearm = height * vary(0.141, 0.153)
   const [shirt, pants, shoe] = wardrobe[outfit]
-  const hair = wardrobe[face][3]
+  const hair = wardrobe[outfit < 8 ? face : outfit][3]
+  const pace = 1 + 0.095 * athletic - 0.105 * mass + 0.09 * (0.5 - patience) - Math.abs(favor) * 0.48
   return {
+    ...character,
     seed,
     face,
+    outfit,
     style,
     secondary,
     blend,
@@ -91,17 +129,17 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     forearm,
     trunk,
     foot,
-    cadence,
-    step: legs * ratio,
-    width,
-    shift,
-    twist,
+    cadence: clamp(cadence * pace, 80, 144),
+    step: legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
+    width: width + 0.041 * mass + 0.015,
+    shift: shift * (1 + 0.14 * mass - 0.11 * athletic),
+    twist: twist * (1 + 0.32 * (agility - 0.5)),
     swing,
     flex,
-    lean,
-    lift,
-    rise,
-    support,
+    lean: lean + 0.027 * mass + 0.015 * athletic,
+    lift: lift * (1 + (agility - 0.5) * 0.16),
+    rise: rise * (1 - mass * 0.1),
+    support: support * (1 + 0.17 * mass - athletic * 0.05),
     out: vary(0.026, 0.17),
     asym: vary(-0.089, 0.089),
     roll: vary(0.033, 0.069),
@@ -110,9 +148,9 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     bend: vary(0.012, 0.077),
     fit: vary(0.91, 1.12),
     phase: rand(),
-    curls: [1, 2, 4, 5].includes(face),
-    glasses: face === 0 || face === 5,
-    bag: face === 3 || face === 6,
+    curls: outfit < 8 ? [1, 2, 4, 5].includes(face) : outfit % 3 === 1,
+    glasses: outfit < 8 ? face === 0 || face === 5 : outfit === 10 || outfit === 15,
+    bag: outfit < 8 ? face === 3 || face === 6 : outfit === 11 || outfit === 14,
   }
 }
 export type Person = ReturnType<typeof identity>
@@ -127,8 +165,8 @@ export function cast(seed: number) {
       }
     return list
   }
-  const faces = order([0, 1, 2, 3, 4, 5, 6, 7])
-  const styles = order([0, 1, 2, 3, 4, 5, 2, 0])
-  const outfits = order([0, 1, 2, 3, 4, 5, 6, 7])
+  const faces = order([0, 1, 2, 3, 4, 5, 6, 7, 5, 7, 3, 1, 4, 2, 0, 6, 1, 3])
+  const styles = order([0, 1, 2, 3, 5, 0, 4, 1, 1, 2, 0, 5, 2, 1, 4, 3, 5, 3])
+  const outfits = order(wardrobe.map((_, i) => i))
   return faces.map((f, i) => identity(Math.floor(rand() * 1e8), f, styles[i], outfits[i]))
 }

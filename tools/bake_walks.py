@@ -101,7 +101,7 @@ def bake(motion, names):
     return curves
 
 
-def generate():
+def load_kimodo():
     import torch
 
     # Kimodo still decorates two FK helpers with the pre-2.16 name.
@@ -109,7 +109,6 @@ def generate():
         torch.jit.script = torch.jit._script.script
 
     from kimodo import load_model
-    from kimodo.constraints import Root2DConstraintSet
 
     def no_text(prompts):
         # Kimodo uses zero conditioning for empty prompts. A dense path is
@@ -118,7 +117,15 @@ def generate():
         return torch.zeros(len(prompts), 1, 4096), [0] * len(prompts)
 
     torch.set_num_threads(6)
-    model = load_model("Kimodo-SOMA-RP-v1.2", device="cpu", text_encoder=no_text)
+    return load_model("Kimodo-SOMA-RP-v1.2", device="cpu", text_encoder=no_text)
+
+
+def generate():
+    import torch
+
+    model = load_kimodo()
+    from kimodo.constraints import Root2DConstraintSet
+
     frames = torch.arange(6 * model.fps)
     with torch.no_grad():
         for speed, seed in TAKES:

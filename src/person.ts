@@ -119,7 +119,10 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
     const y = (t - 1) * legs + 0.006 * sin(a + side) * (1 - smooth(0.02, 0.16, t))
     const color = tint(
       pants,
-      (1 + 2 * (fold + crease)) * (seam ? 0.75 : 1) * (i === 1 ? 0.62 : 1) * (1 - 0.22 * smooth(0.88, 1.04, t)),
+      (1 + 2 * (fold + crease)) *
+        (seam ? 0.75 : 1) *
+        (i === 1 ? 0.62 : 1) *
+        (1 - 0.22 * smooth(0.88, 1.04, t)),
     )
     const depth = rz * r * cos(a) + z
     if (y < -0.224)
@@ -156,8 +159,8 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color) {
   const lower = s.joint(v(side * shoulder, p.trunk - arm, 0))
   const hand = s.joint(v(side * shoulder, p.trunk - arm - forearm, 0))
   const length = arm + forearm
-  const size = k * (0.6 + 0.4 * p.size) * (p.feminine ? 0.93 : 1.03)
-  const cuff = [0.56, 0.55, 0.38, 0.92, 0.31, 0.9, 0.92, 0.13][p.face]
+  const size = k * (0.49 + 0.51 * p.size + 0.17 * p.athletic) * (p.feminine ? 0.93 : 1.03)
+  const cuff = [0.56, 0.55, 0.38, 0.87, 0.31, 0.87, 0.87, 0.13][p.outfit % 8]
   const flesh = [
     [-0.12, 0.015, 0.017],
     [-0.04, 0.05, 0.06],
@@ -209,7 +212,7 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color) {
     s.bar(fingers, b, c, 0.009 * h, tint(skin, 0.94))
   }
   s.bar(hand, v(0, -0.025, 0.024), v(-side * 0.026, -0.093, 0.05), 0.013 * h, skin)
-  if (side < 0 && cuff < 0.8) {
+  if (side < 0) {
     const y = -forearm + 0.037
     s.loft(
       lower,
@@ -254,14 +257,19 @@ function clothes(s: Skin, p: Person, base: number, spine: number, top: number, s
     )
     s.ellipsoid(base, v(0, 0.121, 0.129 * d), v(0.025, 0.016, 0.005), '#c7a26a')
   }
-  const jacket = [0, 3, 5, 6].includes(p.face)
+  const jacket = [0, 3, 5, 6, 8, 10, 12, 16].includes(p.outfit)
   const tuck = [2, 4, 7].includes(p.face)
   const end = tuck ? 0.11 : p.face === 0 ? 0.13 : p.face === 3 ? 0.027 : 0.045
   const profile = [
     [-0.12, seat * 1.14, 0.158, -0.012],
     [0.01, seat * 1.23, 0.18, -0.007],
     [0.107, tuck ? waist : seat * 1.13, 0.149, 0],
-    [0.13, tuck || p.face === 0 ? waist * 1.05 : Math.max(waist * 1.28, seat * 1.092), tuck ? 0.104 : 0.145, 0],
+    [
+      0.13,
+      tuck || p.face === 0 ? waist * 1.05 : Math.max(waist * 1.28, seat * 1.092),
+      tuck ? 0.104 : 0.145,
+      0,
+    ],
     [0.162, waist * (jacket ? 1.27 : 1.12), 0.127, 0],
     [0.204, waist * (jacket ? 1.23 : 1.07), 0.121, 0],
     [trunk * 0.53, shoulder * 0.929, 0.127, 0.004],
@@ -282,10 +290,14 @@ function clothes(s: Skin, p: Person, base: number, spine: number, top: number, s
     const seam = abs(sin(a)) < 0.018 && cos(a) > 0
     const open = jacket && cos(a) > 0.91 - 0.12 * smooth(0.62, 0.92, t)
     const fold =
-      0.019 * cos(9 * a + level * 5) + 0.014 * sin(17 * a - 6 * t) + 0.015 * cos(62 * level + 3 * cos(a)) * (1 - t)
+      0.019 * cos(9 * a + level * 5) +
+      0.014 * sin(17 * a - 6 * t) +
+      0.015 * cos(62 * level + 3 * cos(a)) * (1 - t)
     const radius = (1 + fold) * (open ? 0.9 : 1)
     const x = w * sin(a) * radius * (tuck ? 1 - 0.28 * smooth(0.19, 0.1, level) : 1)
-    const z = dz + depth * d * radius * cos(a)
+    const belly = Math.exp(-(((level - 0.188) / 0.128) ** 2)) * Math.max(0, p.mass) * 0.053
+    const chest = smooth(0.23, 0.35, level) * smooth(0.5, 0.4, level) * p.athletic * 0.018
+    const z = dz + depth * d * radius * cos(a) + (belly + chest) * Math.max(0, cos(a)) ** 2
     const y = level + 0.005 * sin(a * 4 + 0.6) * (1 - t)
     const edge = abs(cos(a) - (0.91 - 0.12 * smooth(0.62, 0.92, t))) < 0.04
     const c = tint(

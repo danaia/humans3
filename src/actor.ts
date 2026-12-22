@@ -56,11 +56,28 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
     group.add(shadow)
     return shadow
   })
-  group.add(person.mesh, rig.group)
+  const wallet = new T.Group()
+  const leather = new T.Mesh(
+    new T.BoxGeometry(0.089, 0.027, 0.135),
+    new T.MeshStandardMaterial({ color: 0xbf4b21 }),
+  )
+  const clasp = new T.Mesh(
+    new T.BoxGeometry(0.045, 0.008, 0.024),
+    new T.MeshStandardMaterial({ color: 0xffc467 }),
+  )
+  clasp.position.set(0.022, 0.014, 0)
+  wallet.add(leather, clasp)
+  group.add(person.mesh, rig.group, wallet)
   let a: Pose
   function update(show: boolean) {
     a = pose(w)
     person.update(a)
+    wallet.visible = !!a.wallet
+    if (a.wallet) {
+      wallet.position.copy(a.wallet.position)
+      wallet.quaternion.copy(a.wallet.rotation)
+      wallet.scale.setScalar(a.wallet.scale)
+    }
     rig.group.visible = show
     if (show) rig.update(a)
     a.limbs.forEach(({ foot }, i) => {
@@ -97,12 +114,16 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         mat.transparent = opacity < 1
         mat.needsUpdate = true
       }
-      if (opacity < 0.5) rig.group.visible = false
+      if (opacity < 0.5) rig.group.visible = wallet.visible = false
       shadows.forEach((m) => (m.material.opacity *= opacity))
     },
     dispose() {
       person.dispose()
       rig.dispose()
+      for (const m of [leather, clasp]) {
+        m.geometry.dispose()
+        m.material.dispose()
+      }
       shadows.forEach((m) => {
         m.geometry.dispose()
         m.material.dispose()

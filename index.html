@@ -10,13 +10,19 @@
     <main>
       <canvas
         id="view"
-        aria-label="Three-dimensional street with eight walkers. Press a number from 1 to 8 to follow a person."
+        aria-label="Three-dimensional street with 18 walkers. Click a person to follow or use the arrow keys to cycle through the crowd."
       ></canvas>
       <header>
         <h1><img src="/stride.svg" alt="" />Stride</h1>
         <span>Procedural motion</span>
       </header>
       <aside>
+        <div class="drop">
+          <button id="scenario" aria-controls="scenarios" aria-expanded="false">Scenarios</button>
+          <div class="options" id="scenarios" hidden>
+            <button id="automatic" role="switch" aria-checked="true">Automatic events<span></span></button>
+          </div>
+        </div>
         <button id="help" title="Controls (?)" aria-label="Controls"></button>
         <button id="expand" title="Full screen (F)" aria-label="Full screen"></button>
       </aside>
@@ -25,6 +31,7 @@
           <h2>Walking style</h2>
           <button id="dismiss" aria-label="Close settings"></button>
         </div>
+        <div id="traits"></div>
         <div id="styles"></div>
         <label for="cadence">Cadence <output id="pace"></output></label>
         <input type="range" id="cadence" min="80" max="144" step="1" />
@@ -91,7 +98,9 @@
         </div>
         <dl>
           <dt>Follow a person</dt>
-          <dd>Click or 1–8</dd>
+          <dd>Click or 1–9</dd>
+          <dt>Direct an action</dt>
+          <dd>Scenarios</dd>
           <dt>Adjust gait</dt>
           <dd>Click walk label</dd>
           <dt>Change person</dt>

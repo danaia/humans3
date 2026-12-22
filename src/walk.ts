@@ -1,7 +1,9 @@
 import { Vector3 as V, Quaternion as Q, Euler } from 'three'
-import { identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
-import { Motion, type Sample } from './motion'
-
+import { clamp, drift, mix, smooth } from './identity'
+import type { Sample } from './motion'
+import { Walker } from './crowd'
+import { aimArm, gesture, twoLink, walletPose } from './actions'
+export { Walker }
 export const pi = Math.PI
 const { sin, cos } = Math
 export const rot = (yaw = 0, pitch = 0, roll = 0) => new Q().setFromEuler(new Euler(pitch, yaw, roll, 'YXZ'))
@@ -14,252 +16,6 @@ export const heel = -0.073,
   ball = 0.13,
   toe = 0.208,
   sole = 0.079
-const edge = 3.5
-
-// Route distance is measured along the centre line. The pavement at each end
-// leaves space for a rounded return so a followed walker never has to respawn.
-function route(d: number, r: number, dir: number, off: number) {
-  const half = 2 * edge + pi * r
-  const laps = Math.floor(d / half)
-  const u = d - laps * half
-  const sign = laps % 2 === 0 ? 1 : -1
-  const arc = Math.max(0, (u - 2 * edge) / r)
-  const x = Math.min(edge, u - edge) + (r + off) * sin(arc)
-  const z = (r + off) * cos(arc)
-  return { pos: new V(sign * x, 0, dir * sign * z), yaw: pi / 2 + dir * (arc + pi * laps) }
-}
-
-// Convert between centre-line distance and actual travel along a parallel
-// route. This prevents a speed jump where an overtaking path exits a turn.
-function remapDistance(d: number, from: number, to: number) {
-  const half = 2 * edge + pi * from
-  const n = Math.floor(d / half)
-  return d + (to - from) * (pi * n + Math.max(0, d - n * half - 2 * edge) / from)
-}
-
-type Step = {
-  d: number
-  off: number
-  move: number
-  duration: number
-  side: number
-  pos: V
-  yaw: number
-  velocity: V
-  yawRate: number
-  print: V
-  angle: number
-}
-
-const gaitKeys = [
-  'cadence',
-  'step',
-  'width',
-  'shift',
-  'twist',
-  'swing',
-  'flex',
-  'lean',
-  'lift',
-  'rise',
-  'support',
-] as const
-
-export class Walker {
-  readonly original: number
-  readonly motion: Motion
-  target: Person
-  private changing = false
-  setGait(style: number) {
-    this.target = identity(this.p.seed, this.p.face, style)
-    this.changing = true
-  }
-  adjust(key: 'cadence' | 'step', value: number) {
-    this.target[key] = value
-    this.changing = true
-  }
-  radius: number
-  dir: number
-  prev: Step
-  now: Step
-  next: Step
-  phase: number
-  time = 0
-  count = 0
-  private wait = 0
-  private restAt = Infinity
-  private passing = 0
-  constructor(
-    readonly p: Person,
-    readonly id: number,
-  ) {
-    this.original = p.style
-    this.motion = new Motion(p)
-    this.target = { ...p }
-    this.radius = [0, 1, 4, 5].includes(id) ? 1.94 : 0.68
-    this.dir = this.radius > 1 ? 1 : -1
-    const back = [2, 3, 4, 5].includes(id)
-    const x = [0.64, -1.86, -2.87, 1.43, 2.27, -1.62, 2.59, -2.0][id]
-    this.phase = id === 0 ? 0.022 : p.phase
-    const d = (back ? 2 * edge + pi * this.radius : 0) + edge + (back ? -x : x) - this.phase * p.step
-    const side = id % 2 === 0 ? -1 : 1
-    this.prev = this.plan(d - p.step, 0, 1, -side, -1)
-    this.now = this.plan(d, 0, 1, side, 0, this.prev)
-    this.next = this.plan(d + p.step, 0, 1, -side, 1, this.now)
-    this.restAt =
-      this.now.d +
-      (2 * edge + pi * this.radius) -
-      (this.now.d % (2 * edge + pi * this.radius)) -
-      0.11 +
-      0.18 * (p.phase - 0.5) +
-      (id % 3) * (2 * edge + pi * this.radius)
-  }
-  private plan(d: number, off: number, move: number, side: number, n: number, from?: Step): Step {
-    const p = this.p
-    const path = route(d, this.radius, this.dir, off)
-    const width = mix(0.19, p.width, move) + 0.013 * move * noise(n * 0.74, p.seed + 1)
-    const lead = p.step * move * (0.503 + 0.012 * noise(n, p.seed))
-    const arc = this.radius + off
-    const ahead = remapDistance(remapDistance(d, this.radius, arc) + lead, arc, this.radius)
-    const print = route(ahead, this.radius, this.dir, off)
-    const angle = print.yaw + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
-    print.pos.addScaledVector(across(print.yaw), width * 0.5 * side)
-    const duration = (60 / p.cadence) * (1 + 0.038 * drift(0.42 * n, p.seed + 3) + side * p.asym * 0.28)
-    // Store a shared tangent at each footfall. The next step can then change
-    // length or direction without changing the velocity at this contact.
-    const velocity = new V()
-    let yawRate = 0
-    if (from && d < this.restAt - 0.06) {
-      const speed = path.pos.distanceTo(from.pos) / from.duration
-      const lateral = (-this.dir * (off - from.off)) / from.duration
-      velocity.copy(forward(path.yaw)).multiplyScalar(Math.sqrt(Math.max(0, speed ** 2 - lateral ** 2)))
-      velocity.addScaledVector(across(path.yaw), lateral * 0.72)
-      const heading = (s: number) => route(s, this.radius, this.dir, off).yaw
-      yawRate = (delta(heading(d - 0.3), heading(d + 0.3)) * (d - from.d)) / (0.6 * from.duration)
-    }
-    return { ...path, velocity, yawRate, d, off, move, side, print: print.pos, angle, duration }
-  }
-  private advance(others: Walker[]) {
-    this.prev = this.now
-    this.now = this.next
-    const { p, now } = this
-    ++this.count
-    let space = Infinity
-    let pass = 0
-    const lap = 2 * (2 * edge + pi * this.radius)
-    // Yield behind another walker, then pass on the outside. Keep the inner
-    // track free when being passed, including while waiting at the curb.
-    for (const other of others) {
-      if (other === this || other.dir !== this.dir) continue
-      const gap = wrap(other.distance - now.d, lap)
-      if (
-        gap > 0 &&
-        gap < 2.75 &&
-        other.offset < 0.3 &&
-        (other.speed < (p.step * p.cadence) / 60 || gap < 1.3)
-      )
-        pass = Math.max(pass, smooth(2.75, 1.2, gap))
-      if (gap > -0.95 && gap <= 0 && this.passing > 0.5 && other.offset < 0.28) pass = 1
-    }
-    this.passing = mix(this.passing, pass, pass > 0 ? 0.85 : 0.46)
-    const sideShift =
-      drift(this.count * 0.26, p.seed + 15) * 0.056 + this.passing * (this.radius < 1 ? 0.653 : 0.7)
-    let off = now.off + clamp(sideShift - now.off, -0.163, 0.163)
-    for (const other of others) {
-      if (other === this || other.dir !== this.dir) continue
-      const gap = wrap(other.distance - now.d, lap)
-      if (Math.abs(gap) < 0.73 && Math.abs(now.off - other.offset) > 0.32) {
-        if (now.off > other.offset) off = Math.max(off, Math.min(0.71, other.offset + 0.58))
-        else off = Math.min(off, Math.max(-0.06, other.offset - 0.58))
-      }
-      if (gap <= 0 || gap > 2) continue
-      const apart = Math.min(Math.abs(off - other.next.off), Math.abs(off - other.offset))
-      if (apart < 0.55) {
-        const free = Math.max(0, gap - 0.72)
-        // Brake before reaching the last available step behind a slower person.
-        space = Math.min(space, free, (free + other.speed * now.duration) * 0.58)
-      }
-    }
-    const spacing = clamp(space / p.step)
-    const bend = Math.abs(delta(now.yaw, route(now.d + p.step, this.radius, this.dir, off).yaw))
-    const curve = 1 / (1 + bend * 0.42)
-    const rest = this.restAt - now.d
-    const stop = rest <= 0.06
-    const slow = clamp(rest / (p.step * 1.5), 0.4, 1)
-    const move = stop ? 0 : Math.min(spacing, slow, curve, now.move + 0.41)
-    const length =
-      p.step * move * (1 + 0.037 * drift(this.count * 0.38, p.seed + 4) + now.side * p.asym * 0.2)
-    // Limit travel in world space on bends and during acceleration. Leave
-    // sufficient reach behind the pelvis for the trailing foot to push off.
-    let distance = stop ? 0 : Math.min(rest, length, space)
-    const targetOff = stop ? now.off : now.off + clamp(off - now.off, -0.05 - 0.24 * move, 0.05 + 0.24 * move)
-    const maxRear = Math.min(p.step * 0.504, p.legs * (0.406 - 0.052 * bend))
-    for (let i = 0; i < 4 && distance > 0; i++) {
-      const target = route(now.d + distance, this.radius, this.dir, targetOff).pos
-      const excess = Math.max(target.distanceTo(now.pos) - length, target.distanceTo(now.print) - maxRear)
-      if (excess < 0.002) break
-      distance *= clamp(1 - excess / length, 0.55, 0.99)
-    }
-    this.next = this.plan(now.d + distance, targetOff, move, -now.side, this.count + 1, now)
-    if (stop && now.move === 0 && this.prev.move === 0) {
-      this.wait = 0.42 + 0.82 * p.phase
-      this.restAt += lap * (2 + (this.id % 2))
-    }
-  }
-  get distance() {
-    // Ease the root out of standing and into the last short step at a stop.
-    const t = this.phase
-    const enter = this.now.move < 0.05 ? t * t * (2 - t) : t
-    const u = this.next.d >= this.restAt - 0.06 ? enter + enter * enter * (1 - enter) : enter
-    const r = this.radius + (this.now.off + this.next.off) * 0.5
-    const start = remapDistance(this.now.d, this.radius, r)
-    const end = remapDistance(this.next.d, this.radius, r)
-    return remapDistance(mix(start, end, u), r, this.radius)
-  }
-  get offset() {
-    return mix(this.now.off, this.next.off, mix(this.phase, smooth(0, 1, this.phase), 0.58))
-  }
-  get speed() {
-    return (this.next.d - this.now.d) / this.now.duration
-  }
-  get center() {
-    const { now, next, phase: t } = this
-    const u = smooth(0, 1, t)
-    const a = t * (1 - t) ** 2 * now.duration
-    const b = (t - 1) * t ** 2 * now.duration
-    const pos = now.pos
-      .clone()
-      .lerp(next.pos, u)
-      .addScaledVector(now.velocity, a)
-      .addScaledVector(next.velocity, b)
-    const yaw = mix(now.yaw, next.yaw, u) + now.yawRate * a + next.yawRate * b
-    return { pos, yaw }
-  }
-  tick(dt: number, others: Walker[]) {
-    this.time += dt
-    if (this.changing) {
-      const blend = 1 - Math.exp(-dt * 3.25)
-      this.changing = false
-      for (const key of gaitKeys) {
-        const gap = this.target[key] - this.p[key]
-        if (Math.abs(gap) < 0.00001) this.p[key] = this.target[key]
-        else {
-          this.p[key] += gap * blend
-          this.changing = true
-        }
-      }
-      this.motion.blend(this.target.style, this.changing ? blend : 1)
-    }
-    const waiting = Math.min(dt, this.wait)
-    this.wait -= waiting
-    dt -= waiting
-    this.phase += dt / this.now.duration
-    if (this.phase >= 1) {
-      this.phase = ((this.phase - 1) * this.now.duration) / this.next.duration
-      this.advance(others)
-    }
-  }
-}
 
 // Smooth the maximum near equality. At zero width the exact ground
 // constraint takes precedence, including when both feet are in contact.
@@ -317,21 +73,12 @@ function footPose(w: Walker, side: number, motion: Sample) {
   return { ankle, q, joint, toeQ: rot(yaw, toePitch), contact, pivot, planted: u === 0, yaw, free, flex }
 }
 
-export function kneeAt(hip: V, ankle: V, pole: V, p: Person) {
-  const axis = ankle.clone().sub(hip)
-  const d = axis.length()
-  axis.divideScalar(d)
-  pole.addScaledVector(axis, -axis.dot(pole)).normalize()
-  const mid = (d * d + p.thigh * p.thigh - p.shin * p.shin) / (2 * d)
-  return hip
-    .clone()
-    .addScaledVector(axis, mid)
-    .addScaledVector(pole, Math.sqrt(Math.max(0, p.thigh ** 2 - mid ** 2)))
-}
-
 export function pose(w: Walker) {
   const { p, time: t, phase: u, now, next, prev } = w
   const { pos, yaw } = w.center
+  const g = gesture(w)
+  const { bend, reach: take, watch, scan } = g
+  const facing = rot(yaw)
   const slow = (channel: number, rate = 0.7) => drift(t * rate, p.seed + channel)
   const wave = pi * (u + (now.side < 0 ? 1 : 0))
   const motion = w.motion.sample(wave)
@@ -346,16 +93,26 @@ export function pose(w: Walker) {
   // displacement of the hips, then retarget to this walker's leg lengths.
   const shift =
     motion.shift * (p.shift / 0.035) * drive * (1 + 0.1 * slow(9)) +
+    p.favor * drive * (0.075 - 0.062 * cos(2 * wave)) +
+    0.023 * scan -
+    0.016 * w.caution +
     0.004 * slow(11) +
     (1 - drive) * 0.029 * slow(29, 0.39)
   const surge = motion.surge * 0.58 * energy
   const pelvis = pos.clone().addScaledVector(across(yaw), shift).addScaledVector(forward(yaw), surge)
+  if (take)
+    pelvis.lerp(new V(take[0], 0, take[2]).multiplyScalar(p.scale).applyQuaternion(facing).add(pos), bend)
   const tilt = motion.hipRoll * (p.roll / 0.086) * drive + 0.018 * slow(31, 0.42) * (1 - drive)
-  const pelvisQ = rot(yaw + motion.hipYaw * (p.twist / 0.11) * energy, 0.04 + motion.lean * drive, tilt)
+  const pelvisQ = rot(
+    yaw + motion.hipYaw * (p.twist / 0.11) * energy,
+    0.04 + motion.lean * drive + 0.6 * bend * (take?.[3] ?? 0),
+    tilt,
+  )
   const hips = sides.map((s) => new V(p.hip * s, 0, 0).applyQuaternion(pelvisQ))
   const feet = sides.map((s) => footPose(w, s, motion))
   const rise = motion.rise * (p.rise / 0.044) * drive
   let y = p.legs * 0.992 + sole * p.foot - 0.006 + (rise - 0.017 * drive) * reach
+  if (take) y = mix(y, take[1] * p.scale, bend)
   for (let i = 0; i < 2; i++) {
     const foot = feet[i]
     const offset = hips[i].clone().add(pelvis).sub(foot.ankle)
@@ -374,64 +131,98 @@ export function pose(w: Walker) {
   pelvis.y = y
 
   const breath = sin(1.68 * t + p.seed) * 0.003
-  const sway = motion.sway * drive - 0.092 * headLead * drive
-  const pitch =
+  const sway = motion.sway * drive - 0.092 * headLead * drive + 0.058 * w.caution + p.favor * 0.3 * drive
+  let pitch =
     p.lean * (0.6 + 0.4 * drive) + 0.052 * (tempo - 1) * drive + 0.021 * slow(12, 0.4) + motion.lean * drive
-  const twist = motion.chestYaw * energy * (1 + 0.1 * slow(33))
+  pitch += 0.095 * watch
+  if (take) pitch = mix(pitch, take[3] * 1.075, bend)
+  const twist =
+    motion.chestYaw * energy * (1 + 0.1 * slow(33)) +
+    0.28 * scan +
+    0.13 * watch +
+    (take?.[4] ?? 0) * bend +
+    0.32 * w.caution * (1 - bend)
   const chestQ = rot(yaw + twist + 0.024 * slow(13) + 0.115 * headLead, pitch, motion.chestRoll * drive)
   const spine = pelvis
     .clone()
-    .add(new V(0, p.trunk * 0.34, 0).applyQuaternion(rot(yaw, pitch * 0.58, sway * 0.55)))
+    .add(new V(0, p.trunk * 0.34, 0).applyQuaternion(rot(yaw, pitch * (0.58 + 0.34 * bend), sway * 0.55)))
   const chest = spine.clone().add(new V(0, p.trunk * 0.66 + breath, 0).applyQuaternion(rot(yaw, pitch, sway)))
+  // Make up for different arm lengths by sinking farther into the knees.
+  // Both prints stay fixed while the hand closes on the ground target.
+  if (take) {
+    const shoulder = new V(-p.shoulder, -0.014, 0.009).applyQuaternion(chestQ).add(chest)
+    const target = new V(-0.3, 0.15, 0.4).multiplyScalar(p.scale).applyQuaternion(facing).add(pos)
+    const offset = shoulder.sub(target)
+    const maxY = Math.sqrt(Math.max(0, (p.arm + p.forearm - 0.025) ** 2 - offset.x ** 2 - offset.z ** 2))
+    const correction =
+      smoothMax(0, offset.y - maxY, 0.02) * smooth(0.33, 0.46, g.u) * smooth(0.635, 0.51, g.u)
+    for (const point of [pelvis, spine, chest]) point.y -= correction
+  }
   const glance = slow(25, 0.4)
+  const attention = 1 - Math.max(watch, bend, Math.abs(scan))
   const headQ = rot(
     yaw +
       0.48 * headLead +
       motion.look * drive +
       0.036 * slow(16) +
-      0.68 * glance * smooth(0.31, 0.73, Math.abs(glance)),
-    p.gaze + motion.nod * drive + 0.042 * slow(17, 0.35),
+      0.92 * scan -
+      0.18 * bend +
+      attention * (w.gaze + 0.68 * glance * smooth(0.31, 0.73, Math.abs(glance)) * (1 - Math.abs(w.caution))),
+    p.gaze + motion.nod * drive + 0.042 * slow(17, 0.35) + watch * 0.68 + bend * (0.53 + pitch * 0.6),
     sway * 0.28 + 0.027 * slow(18, 0.43),
   )
   const head = chest
     .clone()
-    .add(new V(0, 0.149 * p.scale, 0.035 * p.scale).applyQuaternion(rot(yaw, pitch * 0.57, sway * 0.3)))
+    .add(
+      new V(0, 0.149 * p.scale, 0.035 * p.scale).applyQuaternion(
+        rot(yaw, pitch * (0.57 + 0.37 * bend), sway * 0.3),
+      ),
+    )
   head.y -= 0.18 * rise
   const limbs = sides.map((s, i) => {
     const hip = hips[i].add(pelvis)
     const foot = feet[i]
-    const knee = kneeAt(hip, foot.ankle, forward(yaw + s * p.out * 0.5), p)
+    const knee = twoLink(hip, foot.ankle, forward(yaw + s * (p.out * 0.5 + 0.16 * bend)), p.thigh, p.shin)
     const shoulder = new V(s * p.shoulder, -0.014, 0.009).applyQuaternion(chestQ).add(chest)
     const holding = p.bag && s === 1
     const side = s > 0 ? 'Left' : 'Right'
     const arm = motion[`${side}Upper`]
     const fore = motion[`${side}Fore`]
     const armPhase = ((arm - 0.14) * drive) / 0.27
-    const amplitude = (p.swing / 0.29) * energy * (1 + s * p.asym + 0.11 * slow(19 + i))
+    const tuck = Math.max(0, s * w.caution)
+    const amplitude = (1 - 0.65 * tuck) * (p.swing / 0.29) * energy * (1 + s * p.asym + 0.11 * slow(19 + i))
     const armPitch = holding
       ? 0.24 + 0.026 * armPhase
       : 0.14 + (arm - 0.14) * amplitude + 0.025 * slow(21 + i)
-    const flare = s * (0.13 + p.bend) + motion[`${side}UpperSide`] * drive * 0.72 + 0.016 * slow(27 + i)
-    const upperQ = rot(yaw + (holding ? twist : 0), armPitch, holding ? s * 0.039 : flare)
-    const elbow = shoulder.clone().add(new V(0, -p.arm, 0).applyQuaternion(upperQ))
+    const flare =
+      s * (0.13 + p.bend - 0.093 * tuck) + motion[`${side}UpperSide`] * drive * 0.72 + 0.016 * slow(27 + i)
+    // The hand on a backpack strap travels with the rib cage in a crouch.
+    const upperQ = holding ? chestQ.clone().multiply(rot(0, armPitch, s * 0.039)) : rot(yaw, armPitch, flare)
     const flex = holding
       ? 2.49
       : mix(p.flex, (arm - fore) * 0.8 + (p.flex - 0.19) * 0.55, drive) + 0.044 * slow(23 + i)
     const foreSide = -s * 0.045 + motion[`${side}ForeSide`] * drive * 0.68
-    const foreQ = rot(
-      yaw + (holding ? twist - s * 0.29 : 0),
-      armPitch - flex,
-      holding ? -s * 0.059 : foreSide,
-    )
+    const foreQ = holding
+      ? chestQ.clone().multiply(rot(-s * 0.29, armPitch - flex, -s * 0.059))
+      : rot(yaw, armPitch - flex, foreSide)
+    if (!holding && (bend || (s < 0 && watch))) aimArm(w, g, s, pos, facing, chest, shoulder, upperQ, foreQ)
+    const elbow = shoulder.clone().add(new V(0, -p.arm, 0).applyQuaternion(upperQ))
     const wrist = elbow.clone().add(new V(0, -p.forearm, 0).applyQuaternion(foreQ))
     const handQ = foreQ
       .clone()
       .multiply(
         rot(-s * 0.21, (holding ? -0.68 : 0.11) + 0.078 * s * sin(wave - 0.43 - p.lag) * drive, 0.065 * s),
       )
-    const curl = holding ? 1.04 : 0.34 - 0.16 * armPhase + 0.14 * slow(32 + i)
+    if (bend && s < 0) handQ.slerp(facing, bend)
+    const curl = holding
+      ? 1.04
+      : 0.34 -
+        0.16 * armPhase +
+        0.14 * slow(32 + i) +
+        (s < 0 ? 0.76 * smooth(0.42, 0.49, g.u) * smooth(0.95, 0.86, g.u) * bend : 0)
     return { hip, knee, foot, shoulder, elbow, wrist, upperQ, foreQ, handQ, curl }
   })
-  return { pos, yaw, pelvis, pelvisQ, spine, chest, chestQ, head, headQ, limbs }
+  const wallet = walletPose(w, g.u, limbs[0].wrist, facing)
+  return { wallet, pos, yaw, pelvis, pelvisQ, spine, chest, chestQ, head, headQ, limbs }
 }
 export type Pose = ReturnType<typeof pose>

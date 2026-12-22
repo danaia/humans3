@@ -45,7 +45,7 @@ export function buildHead(s: Skin, j: number, p: Person, atlas: Atlas, skin: Col
   const { face, hair } = p
   const rng = seededRandom(p.seed + 2031)
   const k = p.scale ** 0.55 * (p.feminine ? 1.025 : 1.04)
-  const width = k * (0.964 + 0.07 * rng())
+  const width = k * (0.964 + 0.07 * rng() + 0.06 * p.mass)
   const color = new Color(hair)
   const rows = 92,
     cols = 144
@@ -109,9 +109,15 @@ export function buildHead(s: Skin, j: number, p: Person, atlas: Atlas, skin: Col
         frame,
       )
     }
-    s.bar(j, v(-0.012, 0.019, 0.098).multiplyScalar(k), v(0.012, 0.019, 0.098).multiplyScalar(k), 0.003, frame)
+    s.bar(
+      j,
+      v(-0.012, 0.019, 0.098).multiplyScalar(k),
+      v(0.012, 0.019, 0.098).multiplyScalar(k),
+      0.003,
+      frame,
+    )
   }
-  const long = face === 3 || face === 4
+  const long = p.outfit < 8 ? face === 3 || face === 4 : p.feminine && p.outfit % 2 === 1
   function lock(a: number, b: number) {
     const start = -0.041 + 0.111 * smooth(-0.56, 0.88, cos(a)) + 0.004 * sin(7 * a) + 0.003 * sin(3 * a)
     const y = mix(start, 0.124, b)
@@ -163,7 +169,7 @@ export function buildHead(s: Skin, j: number, p: Person, atlas: Atlas, skin: Col
       )
     }
   }
-  if (face === 0 || face === 7) {
+  if ((face === 0 || face === 7) && !long) {
     const center = v(0, face === 0 ? 0.09 : 0.038, -0.108).multiplyScalar(k)
     for (let i = 0; i < 17; i++) {
       const a = (2 * pi * i) / 17
@@ -176,7 +182,7 @@ export function buildHead(s: Skin, j: number, p: Person, atlas: Atlas, skin: Col
       )
     }
   }
-  if (face === 6) {
+  if ((face === 6 && p.outfit < 8) || p.outfit === 16) {
     s.ellipsoid(j, v(0, 0.079, -0.008), v(0.101, 0.076, 0.121), '#bba681', rot(), 24)
     s.ellipsoid(j, v(0, 0.071, 0.101), v(0.089, 0.007, 0.075), '#cdba9b', rot(0, 0.15), 24)
   }

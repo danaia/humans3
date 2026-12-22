@@ -17,10 +17,16 @@ import {
   Shuffle,
   Check,
   SlidersHorizontal,
+  UsersRound,
+  Wallet,
+  Watch,
+  Eye,
+  Footprints,
   X,
 } from 'lucide'
 import { cast, clamp, styles } from './identity'
 import { Walker, pi } from './walk'
+import { actions, closePass, type Action } from './crowd'
 import { portraits } from './head'
 import { contactMap, street } from './street'
 import { actor } from './actor'
@@ -30,6 +36,8 @@ const canvas = el('view') as HTMLCanvasElement
 const dialog = document.querySelector('dialog')!
 const hint = el('hint')
 const icon = (node: Parameters<typeof createElement>[0]) => createElement(node, { 'aria-hidden': 'true' })
+el('scenario').prepend(icon(Footprints))
+el('scenario').append(icon(ChevronDown))
 el('help').append(icon(CircleQuestionMark))
 el('expand').append(icon(Maximize))
 el('close').append(icon(X))
@@ -56,6 +64,8 @@ async function start() {
     follow = -1,
     playing = true,
     skeleton = false,
+    automatic = true,
+    encounterAt = 8,
     speed = 1
   let walkers: Walker[] = [],
     actors: ReturnType<typeof actor>[] = []
@@ -83,6 +93,8 @@ async function start() {
       a.dispose()
     })
     walkers = cast(seed++).map((p, i) => new Walker(p, i))
+    for (const w of walkers) w.automatic = automatic
+    encounterAt = 8
     actors = walkers.map((w) => actor(w, atlas, contact))
     actors.forEach((a) => scene.add(a.group))
     rate = 0
@@ -124,6 +136,9 @@ async function start() {
     hint.hidden = follow !== -1
     if (follow >= 0) {
       const p = walkers[follow].target
+      el('traits').textContent = [p.build + ' build', p.temperament, Math.round(p.height * 100) + ' cm'].join(
+        ' · ',
+      )
       stepLength.max = String(Math.round(0.94 * p.legs * 100))
       cadence.value = String(Math.round(p.cadence))
       stepLength.value = String(Math.round(p.step * 100))
@@ -134,20 +149,27 @@ async function start() {
       )
       const id = document.createElement('strong')
       id.textContent = String(follow + 1).padStart(2, '0')
-      el('walker').replaceChildren(
-        id,
-        styles[p.style] + ' · ' + Math.round(p.cadence) + ' steps/min',
-        icon(SlidersHorizontal),
-      )
+      const activity = document.createElement('span')
+      activity.id = 'activity'
+      el('walker').replaceChildren(id, styles[p.style] + ' · ', activity, icon(SlidersHorizontal))
+      updateActivity()
     } else showGait(false)
+  }
+  function updateActivity() {
+    const w = walkers[follow]
+    if (!w) return
+    const label = w.status === 'Walking' ? Math.round(w.target.cadence) + ' steps/min' : w.status
+    const activity = el('activity')
+    if (activity.textContent !== label) activity.textContent = label
   }
   function view(name: string, id = -1) {
     follow = id
     mode = name
     if (follow === -1) {
-      pitch = name === 'Overhead' ? 1.42 : 0.115
-      angle = name === 'Overhead' ? 0 : 0.36
-      distance = name === 'Overhead' ? 14 : 7.77
+      pitch = name === 'Overhead' ? 1.42 : 0.175
+      const portrait = camera.aspect < 1
+      angle = name === 'Overhead' ? (portrait ? pi / 2 : 0) : portrait ? 0.23 : 0.36
+      distance = name === 'Overhead' ? (portrait ? 29 : Math.max(15, 25 / camera.aspect)) : 8.7
     } else {
       pitch = 0.054
       angle = name === 'Front view' ? 0 : name === 'Rear view' ? pi : name === 'Side view' ? -pi / 2 : -1.08
@@ -157,15 +179,20 @@ async function start() {
     displayPerson()
     dirty = true
   }
-  const select = (id: number) => view(follow < 0 ? 'Follow' : mode, (id + 8) % 8)
+  const select = (id: number) => view(follow < 0 ? 'Follow' : mode, (id + walkers.length) % walkers.length)
   function changePerson(delta: number) {
-    select(follow < 0 ? (delta > 0 ? 0 : 7) : follow + delta)
+    select(follow < 0 ? (delta > 0 ? 0 : walkers.length - 1) : follow + delta)
   }
   function positionCamera(dt: number) {
     const w = walkers[follow]
     const target = w?.center
     const factor = snap ? 1 : 1 - Math.exp(-dt * 9)
     const goal = target ? target.pos : new T.Vector3()
+    if (w?.peer && target) {
+      // Lead the subject slightly to keep both walkers in frame on approach.
+      const toward = w.peer.center.pos.sub(goal)
+      goal.addScaledVector(toward, Math.min(0.34, 0.62 / toward.length()) * clamp((w.gap(w.peer) + 1) / 1.2))
+    }
     goal.y = w ? w.p.height * (innerHeight < 550 ? 0.314 : 0.411) : 0.7
     look.lerp(goal, factor)
     const yaw = angle + (target?.yaw ?? 0)
@@ -182,14 +209,15 @@ async function start() {
     for (let i = 0; i < actors.length; i++) {
       // Fade intervening pedestrians without altering their paths or poses.
       let opacity = 1
-      if (w && i !== follow) {
+      if (w && i !== follow && walkers[i] !== w.peer) {
         const other = walkers[i].center.pos
         other.y = look.y
         const offset = other.sub(camera.position)
         const depth = offset.dot(line)
         if (depth < camera.position.distanceTo(look) - 0.2) {
           const lateral = Math.abs(offset.x * line.z - offset.z * line.x)
-          opacity = 0.06 + 0.94 * clamp((lateral - 0.4) / 0.42)
+          const width = w.peer ? 0.78 : 0.35
+          opacity = clamp((lateral - width) / 0.32)
         }
       }
       actors[i].fade(opacity)
@@ -267,6 +295,48 @@ async function start() {
       view(name, ['Street view', 'Overhead'].includes(name) ? -1 : follow < 0 ? 0 : follow)
     },
   )
+  el('scenario').onclick = () => {
+    const open = el('scenarios').hidden
+    closeMenus()
+    showGait(false)
+    el('scenario').setAttribute('aria-expanded', String(open))
+    el('scenarios').hidden = !open
+  }
+  el('automatic').onclick = () => {
+    automatic = !automatic
+    el('automatic').setAttribute('aria-checked', String(automatic))
+    for (const w of walkers) w.automatic = automatic
+  }
+  const events = { ...actions, pass: 'Near miss' }
+  const icons = { look: Eye, watch: Watch, pickup: Wallet, pass: UsersRound }
+  for (const key of Object.keys(events) as (Action | 'pass')[]) {
+    const option = document.createElement('button')
+    option.id = key
+    option.append(icon(icons[key]), events[key])
+    option.onclick = () => {
+      const subject =
+        key === 'pass'
+          ? closePass(walkers, follow)
+          : (walkers[follow] ??
+            walkers.find((w) => !w.action && !w.peer && Math.abs(w.center.pos.x) < 3.4) ??
+            walkers[0])
+      if (subject) {
+        if (key !== 'pass') subject.request(key)
+        view('Follow', subject.id)
+        if (key === 'pass') {
+          distance = 5.52
+          pitch = 0.54
+          angle = -0.81
+        }
+        if (key === 'pickup') pitch = 0.18
+        if (key === 'watch') angle = -0.62
+        togglePlay(true)
+      }
+      closeMenus()
+      el('scenario').focus({ preventScroll: true })
+    }
+    el('automatic').before(option)
+  }
   el('prev').onclick = () => changePerson(-1)
   el('next').onclick = () => changePerson(1)
   el('exit').onclick = () => view('Street view')
@@ -294,6 +364,7 @@ async function start() {
   document.addEventListener('keydown', (e) => {
     if (dialog.open || e.altKey || e.ctrlKey || e.metaKey) return
     const key = e.key.toLowerCase()
+    if (key === ' ' && e.target instanceof HTMLElement && e.target.closest('#scenarios')) return
     if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
     if (key === 'escape') {
       if (document.querySelector('.options:not([hidden])')) closeMenus()
@@ -311,7 +382,7 @@ async function start() {
     else if (key === 'f') el('expand').click()
     else if (key === '?') dialog.showModal()
     else if (key === 'arrowright' || key === 'arrowleft') changePerson(key === 'arrowright' ? 1 : -1)
-    else if (/^[1-8]$/.test(key)) select(+key - 1)
+    else if (/^[1-9]$/.test(key)) select(+key - 1)
   })
   const pointers = new Map<number, T.Vector2>()
   let moved = 0
@@ -320,7 +391,7 @@ async function start() {
     return a.distanceTo(b)
   }
   function zoom(f: number) {
-    distance = clamp(distance * f, follow < 0 ? 3.5 : 1.5, mode === 'Overhead' ? 22 : 8)
+    distance = clamp(distance * f, follow < 0 ? 3.5 : 1.5, mode === 'Overhead' ? 34 : 12)
     dirty = true
   }
   canvas.onwheel = (e) => {
@@ -391,9 +462,14 @@ async function start() {
     // Also consume the fractional tick so slow motion advances every display frame.
     while (rate > 0) {
       const slice = Math.min(rate, step)
+      if (automatic && walkers[0].time >= encounterAt) {
+        closePass(walkers, -1)
+        encounterAt = walkers[0].time + 13 + 9 * walkers[walkers[0].count % walkers.length].p.phase
+      }
       for (const w of walkers) w.tick(slice, walkers)
       rate -= slice
     }
+    updateActivity()
     actors.forEach((actor, i) => actor.update(skeleton && (follow < 0 || follow === i)))
     positionCamera(dt)
     renderer.render(scene, camera)
