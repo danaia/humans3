@@ -195,6 +195,7 @@ async function start() {
   function view(name: string, id = -1) {
     if ((name === 'Portrait' && id !== follow) || name === 'Phone view' || mode === 'Phone view') snap = true
     follow = id
+    followedTrip = walkers[id]?.trips ?? 0
     mode = name
     if (follow === -1) {
       pitch = name === 'Overhead' ? 1.5 : 0.17
@@ -240,8 +241,14 @@ async function start() {
     }
     select(follow < 0 ? (delta > 0 ? 0 : walkers.length - 1) : follow + delta)
   }
+  let followedTrip = 0
   function positionCamera(dt: number) {
     const w = walkers[follow]
+    // Cut only at the invisible seam. Easing the camera between the two
+    // ends of the block would race past all the other pedestrians.
+    if (w && followedTrip !== w.trips) snap = true
+    followedTrip = w?.trips ?? 0
+    canvas.style.opacity = w ? String(smooth(0.04, 0.53, w.edgeDistance)) : ''
     const target = w?.center
     const factor = snap ? 1 : 1 - Math.exp(-dt * 9)
     const goal = target ? target.pos : new T.Vector3()
@@ -312,7 +319,8 @@ async function start() {
         }
       }
       const depth = actors[i].head.dot(line) - origin
-      actors[i].setView(opacity, focal / Math.max(0.1, depth))
+      const edge = i === follow || walkers[i] === pair ? 1 : walkers[i].opacity
+      actors[i].setView(opacity, focal / Math.max(0.1, depth), edge)
     }
     snap = false
     dirty =
@@ -429,7 +437,7 @@ async function start() {
     const subject =
       selected && !selected.station && !selected.companion
         ? selected
-        : (walkers.find((w) => !w.station && !w.companion && !w.action && !w.peer && Math.abs(w.center.pos.x) < 3.4) ??
+        : (walkers.find((w) => w.canStop && !w.action && !w.peer && Math.abs(w.now.d) < 3.4) ??
           walkers[0])
     subject.request(key)
     return subject

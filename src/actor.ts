@@ -37,6 +37,9 @@ function skeleton() {
   return {
     group,
     update,
+    fade(opacity: number) {
+      line.material.opacity = joints.material.opacity = opacity
+    },
     dispose() {
       g.dispose()
       joints.material.dispose()
@@ -47,6 +50,20 @@ function skeleton() {
 
 export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
   const person = makePerson(w.p, atlas)
+  // A shadow map stores depth, not opacity. Thin its coverage in light
+  // space so a walker fading at a facade doesn't leave a solid silhouette.
+  const coverage = { value: 1 }
+  const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
+  depth.onBeforeCompile = (shader) => {
+    shader.uniforms.coverage = coverage
+    shader.fragmentShader = 'uniform float coverage;\n' + shader.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      'if (coverage < fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))))) discard;',
+    )
+  }
+  person.mesh.traverse((obj) => {
+    if (obj.castShadow) obj.customDepthMaterial = depth
+  })
   const rig = skeleton()
   const group = new T.Group()
   const shadows = [0, 1].map(() => {
@@ -109,22 +126,25 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         )
       return found ? a.pelvis.distanceTo(ray.origin) : Infinity
     },
-    setView(opacity: number, pixelsPerMeter: number) {
-      for (const mat of person.materials) {
+    setView(visibility: number, pixelsPerMeter: number, edge: number) {
+      const opacity = visibility * edge
+      group.visible = edge > 0
+      coverage.value = edge
+      const fade = (mat: T.Material) => {
         mat.opacity = opacity
         if (mat.transparent !== opacity < 1) {
           mat.transparent = opacity < 1
           mat.needsUpdate = true
         }
       }
+      person.materials.forEach(fade)
+      if (device?.mesh.visible) device.materials.forEach(fade)
+      if (rig.group.visible) rig.fade(opacity)
       person.setDetail(pixelsPerMeter)
-      if (opacity < 0.5) {
-        rig.group.visible = false
-        if (device) device.mesh.visible = false
-      }
       shadows.forEach((m) => (m.material.opacity *= opacity))
     },
     dispose() {
+      depth.dispose()
       device?.dispose()
       person.dispose()
       rig.dispose()

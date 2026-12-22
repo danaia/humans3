@@ -9,35 +9,20 @@ const forward = (yaw: number) => new V(sin(yaw), 0, cos(yaw))
 const across = (yaw: number) => new V(cos(yaw), 0, -sin(yaw))
 const wrap = (d: number, l: number) => d - l * Math.floor(d / l + 0.5)
 const delta = (a: number, b: number) => wrap(b - a, 2 * pi)
-const edge = 3.5
 // The first braking step leaves a fraction of its velocity for the
 // settling step. Use the same proportions when predicting a pickup.
 const brakeStride = (p: Person) => 0.58 + 0.06 * p.agility
 const brakeSpeed = 0.54
 const settleDistance = 0.43
 const finalLead = brakeSpeed * settleDistance
-const innerLane = { low: -0.06, high: 1.19 }
-
-// Route distance is measured along the centre line. The pavement at each end
-// leaves space for a rounded return so a followed walker never has to respawn.
-function route(d: number, r: number, dir: number, off: number) {
-  const half = 2 * edge + pi * r
-  const laps = Math.floor(d / half)
-  const u = d - laps * half
-  const sign = laps % 2 === 0 ? 1 : -1
-  const arc = Math.max(0, (u - 2 * edge) / r)
-  const x = Math.min(edge, u - edge) + (r + off) * sin(arc)
-  const z = (r + off) * cos(arc)
-  return { pos: new V(sign * x, 0, dir * sign * z), yaw: pi / 2 + dir * (arc + pi * laps) }
-}
-
-// Convert between centre-line distance and actual travel along a parallel
-// route. This prevents a speed jump where an overtaking path exits a turn.
-function remapDistance(d: number, from: number, to: number) {
-  const half = 2 * edge + pi * from
-  const n = Math.floor(d / half)
-  return d + (to - from) * (pi * n + Math.max(0, d - n * half - 2 * edge) / from)
-}
+// Travel is signed along the street (x) or sidewalk (z). The perpendicular
+// coordinate is always in world metres, also when comparing opposing flows.
+type Axis = 'x' | 'z'
+const ends = { x: 11.2, z: 8.75 }
+const fadeLength = 1.7
+const pairLane = 5.3
+const pairApproach = 1.8
+const pairWidth = 1.52
 
 type Step = {
   d: number
@@ -48,7 +33,6 @@ type Step = {
   pos: V
   yaw: number
   velocity: V
-  yawRate: number
   steer: number
   print: V
   angle: number
@@ -68,34 +52,35 @@ const gaitKeys = [
   'support',
 ] as const
 
-// Starting distance along a straight, which side of the crossing, outer route.
-const starts = [
-  [0.64, 0, 1],
-  [-1.86, 0, 1],
-  [-2.87, 1, 0],
-  [1.43, 1, 0],
-  [2.27, 1, 1],
-  [-1.62, 1, 1],
-  [2.59, 0, 0],
-  [-2, 0, 0],
-  [3.46, 0, 1],
-  [-4.34, 0, 1],
-  [-4.17, 1, 1],
-  [0.23, 1, 1],
-  [6.6, 0, 1],
-  [5.16, 1, 1],
-  [-0.6, 1, 0],
-  [3.92, 1, 0],
-  [0.19, 0, 0],
-  [-4.1, 0, 0],
+// Axis, direction, starting coordinate and preferred lane. Stagger the
+// approaches on both sidewalks and leave clear gaps between crossings.
+const starts: [Axis, number, number, number][] = [
+  ['x',  1,  0.64,  2.42],
+  ['x',  1, -1.86,  2.42],
+  ['x', -1, -3.95,  0.84],
+  ['x', -1,  3.21,  0.84],
+  ['x', -1,  2.45, -2.42],
+  ['x', -1, -2.32, -2.42],
+  ['x',  1,  2.85, -0.84],
+  ['x',  1, -2.42, -0.84],
+  ['x',  1,  4.74,  2.42],
+  ['x',  1, -4.34,  2.42],
+  ['z',  1, -5.95, -6.22],
+  ['x', -1,  6.14, -2.42],
+  ['z', -1, -3.83,  6.22],
+  ['z', -1,  4.85,  6.22],
+  ['x', -1, -0.60,  0.84],
+  ['x', -1,  6.40,  0.84],
+  ['z',  1,  0.45, -6.22],
+  ['x',  1, -7.42, -0.84],
 ]
 
 // Sidewalk observers share the same rig and personal space as the walkers.
 // The seated reader rests on the low shop step in street.ts.
 const sidewalk = [
-  { x: -6.12, z: -2.41, yaw: 1.83, seated: false },
-  { x: 6.98, z: -0.9, yaw: -1.92, seated: false },
-  { x: -6.57, z: -8.46, yaw: 0.19, seated: true },
+  { x: -8.05, z: -3.97, yaw: 1.83, seated: false },
+  { x: 8.25, z: -4.05, yaw: -1.92, seated: false },
+  { x: -7.97, z: -8.46, yaw: 0.19, seated: true },
 ]
 export function population(seed: number) {
   const people = cast(seed)
@@ -125,7 +110,7 @@ function pathAt(a: Step, b: Step, t: number) {
   const end = (u - 1) * u * u * a.duration
   const h = smooth(0, 1, u)
   const pos = a.pos.clone().lerp(b.pos, h).addScaledVector(a.velocity, start).addScaledVector(b.velocity, end)
-  return { pos, yaw: mix(a.yaw, b.yaw, h) + a.yawRate * start + b.yawRate * end }
+  return { pos, yaw: mix(a.yaw, b.yaw, h) }
 }
 
 export class Walker {
@@ -147,7 +132,10 @@ export class Walker {
   pocket = 0
   leftPocket = 0
   chestHand = 0
-  readonly radius: number
+  readonly axis: Axis
+  readonly lane: number
+  // Count completed trips independently of time and stride phase.
+  trips = 0
   readonly dir: number
   readonly clearance: number
   prev: Step
@@ -163,7 +151,6 @@ export class Walker {
   private nextEvent: number
   private settled = 0
   readonly carry = new V()
-  carryYaw = 0
   private pace = 0
   momentum = 0
   get acceleration() {
@@ -205,24 +192,21 @@ export class Walker {
     this.attention = new Attention(p)
     this.target = { ...p }
     this.station = sidewalk[id - starts.length]
-    const [x, back, outer] = starts[id] ?? [0, 0, 1]
-    this.radius = pairSide ? 5.3 : outer ? 2.29 : 0.51
-    this.dir = outer ? 1 : -1
+    const [axis, dir, start, lane] = starts[id] ?? ['x', 1, 0, pairLane]
+    this.axis = axis
+    this.lane = lane
+    this.dir = dir
     this.clearance = Math.max(
       0.301,
       0.312 + (p.shoulder - 0.18) * 0.72 + 0.014 * p.mass + (p.bag ? 0.014 : 0),
     )
     this.updateHands(1)
     if (this.station) {
-      const { x, z } = this.station
-      const r = Math.hypot(x - Math.sign(x) * edge, z)
-      const angle = Math.atan2(x - Math.sign(x) * edge, z)
-      const d = angle >= 0 ? 2 * edge + angle * this.radius : angle * this.radius
       this.phase = 0
       this.nextEvent = Infinity
-      this.prev = this.plan(d, r - this.radius, 0, -1, -1)
-      this.now = this.plan(d, r - this.radius, 0, 1, 0)
-      this.next = this.plan(d, r - this.radius, 0, -1, 1)
+      this.prev = this.plan(0, 0, 0, -1, -1)
+      this.now = this.plan(0, 0, 0, 1, 0)
+      this.next = this.plan(0, 0, 0, -1, 1)
       return
     }
     this.phase = id === 0 ? 0.022 : p.phase
@@ -236,15 +220,12 @@ export class Walker {
       this.pace = this.momentum = this.next.move
       return
     }
-    const off = 0.12 + 0.47 * p.phase
-    const r = this.radius + off
-    const start = back * (2 * edge + pi * r) + edge + (back ? -x : x)
-    const stride = p.step * (Math.abs(x) > edge - 0.45 ? (r < 1.6 ? 0.63 : 0.86) : 1)
-    const d = (n: number) => remapDistance(start + (n - this.phase) * stride, r, this.radius)
+    const off = lane + 0.38 * (p.phase - 0.5)
+    const d = (n: number) => dir * start + (n - this.phase) * p.step
     const side = id % 2 === 0 ? -1 : 1
-    this.prev = this.plan(d(-1), off, stride / p.step, -side, -1)
-    this.now = this.plan(d(0), off, stride / p.step, side, 0, this.prev)
-    this.next = this.plan(d(1), off, stride / p.step, -side, 1, this.now)
+    this.prev = this.plan(d(-1), off, 1, -side, -1)
+    this.now = this.plan(d(0), off, 1, side, 0, this.prev)
+    this.next = this.plan(d(1), off, 1, -side, 1, this.now)
     this.pace = this.momentum = this.next.move
     this.nextEvent = id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
   }
@@ -253,77 +234,77 @@ export class Walker {
     return (60 / p.cadence) * (1 + 0.038 * drift(0.42 * n, p.seed + 3) + side * (p.asym * 0.28 + p.favor))
   }
 
-  // Sample the same path clock at each person's own landing times. The
-  // outside foot covers a longer arc without dragging either planted shoe.
+  private get heading() {
+    return this.station?.yaw ?? (this.axis === 'x' ? this.dir * pi / 2 : this.dir > 0 ? 0 : pi)
+  }
+  private get lateralSign() {
+    return this.axis === 'x' ? -this.dir : this.dir
+  }
+  private point(d: number, off: number) {
+    if (this.station) return new V(this.station.x, 0, this.station.z)
+    return this.axis === 'x' ? new V(d * this.dir, 0, off) : new V(off, 0, d * this.dir)
+  }
+
+  // Sample one clock at two independent sets of footfall times.
+  private pairDelay = 0
+  private pairDistance(t: number) {
+    t -= this.pairDelay
+    return 1.26 + 1.1 * t + 0.105 * sin(0.57 * t) - 2 * ends.x * this.trips
+  }
   private pairedStep(t: number, side: number, n: number, from?: Step) {
-    const d = 4.76 + 1.1 * t + 0.105 * sin(0.57 * t) + 0.078 * sin(1.13 * t + this.p.phase * 6 + this.pairSide)
-    const off = this.pairSide * 0.49 + 0.063 * drift(0.53 * t, this.p.seed + 44)
-    const distance = from ? route(d, this.radius, this.dir, off).pos.distanceTo(from.pos) : 1.13 * 60 / this.p.cadence
+    const d = this.pairDistance(t) + 0.078 * sin(1.13 * (t - this.pairDelay) + this.p.phase * 6 + this.pairSide)
+    const off = this.lane + this.pairSide * 0.49 + 0.063 * drift(0.53 * (t - this.pairDelay), this.p.seed + 44)
+    const distance = from ? Math.max(0, d - from.d) : 1.13 * 60 / this.p.cadence
     return this.plan(d, off, distance / this.p.step, side, n, from)
   }
 
   private plan(d: number, off: number, move: number, side: number, n: number, from?: Step): Step {
     const p = this.p
-    const path = route(d, this.radius, this.dir, off)
-    if (this.station) path.yaw = this.station.yaw
+    const pos = this.point(d, off)
+    const yaw = this.heading
     const restWidth = 0.165 + 0.062 * p.patience + 0.048 * (p.size - 0.8)
     // The braking foot lands near its final stagger. Let the hips catch up
     // to it instead of shuffling that foot backwards once the body stops.
     const swing = this.action ? 0 : move
     const width = mix(restWidth, p.width, swing) + 0.013 * swing * noise(n * 0.74, p.seed + 1)
     const lead = p.step * move * (this.action ? finalLead : 0.503 + 0.012 * noise(n, p.seed))
-    const arc = this.radius + off
-    const ahead = remapDistance(remapDistance(d, this.radius, arc) + lead, arc, this.radius)
-    const print = route(ahead, this.radius, this.dir, off)
-    if (this.station) {
-      print.yaw = path.yaw
-      if (this.station.seated) print.pos.addScaledVector(forward(path.yaw), p.thigh * 0.98)
-    }
+    const print = pos.clone().addScaledVector(forward(yaw), lead + (this.station?.seated ? p.thigh * 0.98 : 0))
     // Turn into a lane change. Lead with the outside foot, then close
     // the trailing foot instead of crossing the ankles during a sidestep.
-    const sideTravel = from ? -this.dir * (off - from.off) : 0
+    const sideTravel = from ? this.lateralSign * (off - from.off) : 0
     const steer =
       from && move > 0
         ? mix(from.steer, clamp(Math.atan2(sideTravel, Math.max(0.24, p.step * move)), -0.4, 0.4), 0.56)
         : 0
-    const angle = print.yaw + steer + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
-    print.pos.addScaledVector(across(print.yaw), width * 0.5 * side)
+    const angle = yaw + steer + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
+    print.addScaledVector(across(yaw), width * 0.5 * side)
     const stagger = (p.phase < 0.5 ? 1 : -1) * (0.027 + 0.065 * (1 - p.patience))
-    print.pos.addScaledVector(forward(print.yaw), side * stagger * (1 - swing) ** 2)
+    print.addScaledVector(forward(yaw), side * stagger * (1 - swing) ** 2)
     if (from && move > 0) {
       const normal = across((from.angle + angle) * 0.5)
-      const sep = side * print.pos.clone().sub(from.print).dot(normal)
+      const sep = side * print.clone().sub(from.print).dot(normal)
       const min = mix(0.135, 0.066, smooth(0.17, 0.49, p.step * move))
-      if (sep < min) print.pos.addScaledVector(normal, side * (min - sep))
+      if (sep < min) print.addScaledVector(normal, side * (min - sep))
     }
     const duration = this.stepTime(side, n)
     // Store a shared tangent at each footfall. The next step can then change
     // length or direction without changing the velocity at this contact.
     const velocity = new V()
-    let yawRate = 0
     if (from && move > 0) {
-      const speed = path.pos.distanceTo(from.pos) / from.duration
-      const lateral = (-this.dir * (off - from.off)) / from.duration
-      velocity.copy(forward(path.yaw)).multiplyScalar(Math.sqrt(Math.max(0, speed ** 2 - lateral ** 2)))
-      velocity.addScaledVector(across(path.yaw), lateral * 0.72)
-      const heading = (s: number) => route(s, this.radius, this.dir, off).yaw
-      yawRate = (delta(heading(d - 0.3), heading(d + 0.3)) * (d - from.d)) / (0.6 * from.duration)
-      if (this.action) {
-        velocity.multiplyScalar(brakeSpeed)
-        yawRate *= brakeSpeed
-      }
+      velocity.copy(forward(yaw)).multiplyScalar((d - from.d) / from.duration)
+      velocity.addScaledVector(across(yaw), (sideTravel / from.duration) * 0.72)
+      if (this.action) velocity.multiplyScalar(brakeSpeed)
     }
     return {
-      ...path,
-      yaw: path.yaw + steer,
+      pos,
+      yaw: yaw + steer,
       steer,
       velocity,
-      yawRate,
       d,
       off,
       move,
       side,
-      print: print.pos,
+      print,
       angle,
       duration,
     }
@@ -354,7 +335,7 @@ export class Walker {
   }
   request(action: Action) {
     this.endPass()
-    if (this.actionTime >= 0) this.pending = action
+    if (this.actionTime >= 0 || !this.canStop) this.pending = action
     else this.action = action
     this.nextEvent = this.time + 29 + this.p.phase * 31
   }
@@ -367,28 +348,62 @@ export class Walker {
     this.until = this.time + 7
   }
 
-  // Signed arc distance on the same reference curve, even on the return bends.
   gap(other: Walker) {
-    const r = this.radius + this.offset
-    const half = 2 * edge + pi * r
-    const at = (w: Walker) =>
-      mix(remapDistance(w.now.d, w.radius, r), remapDistance(w.next.d, w.radius, r), w.phase)
-    const there = other.dir === this.dir ? at(other) : half + 2 * edge - at(other)
-    return wrap(there - at(this), 2 * half)
+    return this.dir * (other.center.pos[this.axis] - this.center.pos[this.axis])
   }
 
-  // Follow the accepted step, then look through the next bend or lane
-  // change. Sampling the route is read-only: never plan a speculative step.
+  get edgeDistance() {
+    if (this.station) return Infinity
+    const d = this.companion ? this.pairDistance(this.time) : this.center.pos[this.axis]
+    return ends[this.axis] - Math.abs(d)
+  }
+  get opacity() {
+    return smooth(0.12, fadeLength, this.edgeDistance)
+  }
+  get canStop() {
+    if (this.station || this.companion || this.opacity < 1) return false
+    // A stopped phone reader must leave both transverse paths open.
+    if (this.axis === 'z' && Math.abs(this.next.pos.z + this.dir * 0.5 - pairLane) < 1.85) return false
+    return this.next.d < ends[this.axis] - fadeLength - 0.75
+  }
+
+  // Move the three contact frames together, including the planted shoe.
+  // Invisible walkers keep their gait, stride phase, identity and event clock.
+  private recycle(others: Walker[]) {
+    const end = ends[this.axis]
+    const d = this.companion ? this.pairDistance(this.time) : this.center.pos[this.axis] * this.dir
+    if (d < end) return
+    // Rejoin the original lane. If another walker just entered, begin a
+    // little farther back behind the facade, leaving a stride of headway.
+    let start = d - 2 * end
+    const shift = this.companion ? 0 : this.lane - this.offset
+    if (!this.companion) {
+      for (const o of others) {
+        if (o.axis !== this.axis || o.dir !== this.dir || o.station || Math.abs(o.offset - this.lane) > 1.15) continue
+        if (o !== this) start = Math.min(start, o.center.pos[this.axis] * this.dir - 1.85)
+      }
+    }
+    const translation = this.point(start - d, shift)
+    for (const step of [this.prev, this.now, this.next]) {
+      step.d += start - d
+      step.off += shift
+      step.pos.add(translation)
+      step.print.add(translation)
+    }
+    this.trips++
+    this.passing = null
+    this.endPass()
+  }
+
+  // Look through the next lane change without planning a speculative step.
   private preview(pos: V, yaw: number) {
     if (this.station || !this.next.move) return 0
-    const { now, next, radius, dir, p } = this
-    const r = radius + next.off
-    const at = remapDistance(mix(now.d, next.d, this.phase), radius, r)
+    const { now, next, p } = this
+    const at = pos[this.axis] * this.dir
     const stride = p.step * mix(0.56, 1, clamp(next.move))
     const bearing = (steps: number) => {
       const off = next.off + (next.off - now.off) * Math.min(steps - 1 + this.phase, 1.25)
-      const d = remapDistance(at + steps * stride, r, radius)
-      const point = route(d, radius, dir, off).pos.sub(pos)
+      const point = this.point(at + steps * stride, off).sub(pos)
       return clamp(delta(yaw, Math.atan2(point.x, point.z)), -0.74, 0.74)
     }
     return mix(bearing(1.45), bearing(2.9 + p.attention), 0.54)
@@ -534,7 +549,6 @@ export class Walker {
       brake = Math.max(brake, obstacle * smooth(0.46, 0.05, room))
     }
     next.velocity.multiplyScalar(1 - brake)
-    next.yawRate *= 1 - brake
     return brake
   }
 
@@ -548,6 +562,12 @@ export class Walker {
     const path = Array.from({ length: 7 }, (_, i) => pathAt(this.now, next, i / 6).pos)
     const duration = this.now.duration
     for (const other of nearby) {
+      // The companions occupy a wider crossing. Once they commit, leave
+      // space for both of them before stepping through from the sidewalk.
+      if (other.pairSide > 0 && this.axis === 'z') {
+        const gap = this.lane - other.pairDistance(other.time)
+        if (Math.abs(gap) < pairApproach && Math.abs(next.pos.z - pairLane) <= pairWidth) return false
+      }
       // A long stride can put the shoe well outside the torso cylinder.
       // A stopping walker will also bring the trailing foot into a staggered
       // stance. Reserve its heel now, before a passer commits their toe.
@@ -595,16 +615,15 @@ export class Walker {
     const gap = this.gap(o)
     const speed = (this.p.step * this.p.cadence) / 60
     const eta = clamp(gap / Math.max(0.35, speed - o.speed), 0.35, 2.3)
-    if (this.dir > 0 && Math.abs(o.next.pos.x) < 2.82 && gap > 1.6) high = 1.14
     const score = (side: number) => {
       const aim = o.next.off + side * (o.clearance + this.clearance + 0.086)
       const off = clamp(aim, low, high)
       let cost = Math.abs(this.now.off - off) + 14 * Math.abs(off - aim)
       for (const n of nearby) {
         if (n === o) continue
-        const along = this.gap(n) + eta * (n.dir * this.dir * n.speed - speed)
-        const across = this.radius + off - n.radius - n.next.off
-        cost += 3 * Math.max(0, 1.15 - Math.hypot(along, across))
+        const other = n.center.pos.addScaledVector(n.next.velocity, eta)
+        const ours = this.point(this.now.d + speed * eta, off)
+        cost += 3 * Math.max(0, 1.15 - ours.distanceTo(other))
       }
       return cost
     }
@@ -613,39 +632,50 @@ export class Walker {
 
   private navigate(nearby: Walker[]) {
     const { p, now } = this
-    // Borrow a little of the opposing lane to round a stopped walker.
-    // Keep the regular boundary on blind bends and with oncoming traffic.
-    const detour = nearby.some((o) => o.dir === this.dir && o.action && Math.abs(this.gap(o)) < 2.6)
-    const open =
-      detour && !nearby.some((o) => o.dir !== this.dir && o.offset > 0.17 && Math.abs(this.gap(o)) < 2.6)
-    const extra = open ? 0.33 * smooth(4, 3, Math.abs(now.pos.x)) : 0
-    const low = this.dir > 0 ? -0.57 - extra : innerLane.low
-    let high = this.dir > 0 ? 0.82 + 0.32 * smooth(3.7, 2.81, Math.abs(now.pos.x)) : innerLane.high + extra
-    // Reserve the inside route early where someone is standing on the curb.
-    // Adjacent walkers can still pass on its inside before the bend.
-    for (const o of nearby)
-      if (o.station && o.dir === this.dir) {
-        const gap = this.gap(o)
-        const room = o.next.off - this.clearance - o.clearance - 0.13
-        high = Math.min(high, mix(0.86, room, smooth(3.15, 1.23, gap) * smooth(-1.55, -0.6, gap)))
-      }
+    // Keep shoulders inside the crosswalk and away from the corner
+    // lights, trees and steps. Allow a little extra room for a close pass.
+    const low = this.axis === 'x' ? Math.max(-3.08, this.lane - 0.86) : this.lane - 0.78
+    const high = this.axis === 'x' ? Math.min(3.08, this.lane + 0.86) : this.lane + 0.78
     const speed = (p.step * p.cadence) / 60
-    let target = clamp(0.245 + 0.26 * drift(this.count * 0.17, p.seed + 15) + 0.26 * (p.phase - 0.5), 0, 0.59)
+    let target = this.lane + 0.25 * drift(this.count * 0.17, p.seed + 15) + 0.26 * (p.phase - 0.5)
     let pace = 1
+    let yielding = false
     let obstacle: Walker | null = null,
       nearest = Infinity
     for (const o of nearby) {
+      if (o.station) continue
       const gap = this.gap(o)
+      if (o.axis !== this.axis) {
+        // Compare arrival times at the intersection of the two paths.
+        // The later arrival shortens the approach, letting the other pass
+        // ahead instead of swerving into the path of a third person.
+        const cross = o.gap(this)
+        if (gap < 0 || gap > 3.4 || cross < -0.7 || cross > 3.4) continue
+        // A crossing foot needs room beyond the torso. When both could
+        // reach the intersection on their next step, give priority to the
+        // person already closer to it. Keep the waiting foot in its lane.
+        if (!o.companion && gap > cross && gap > 0.78 && cross < 1.19 && gap < 1.9) {
+          pace = Math.min(pace, clamp((gap - 0.92) / p.step))
+          yielding = true
+        }
+        const arrival = gap / speed
+        const otherArrival = cross / Math.max(0.35, o.speed)
+        const delay = arrival - otherArrival
+        if (delay > 0 || (delay === 0 && this.axis === 'z')) {
+          const risk = smooth(1.18, 0.1, Math.abs(delay)) * smooth(3.4, 1.15, gap)
+          pace = Math.min(pace, 1 - risk * 0.55)
+        }
+        continue
+      }
       if (o.dir !== this.dir) {
         if (gap < -0.74 || gap > 3.25) continue
-        const width = (this.radius + now.off - o.radius - o.next.off) * this.dir
+        const width = Math.abs(now.off - o.next.off)
         const risk = smooth(3.25, 1.15, gap) * smooth(1.04, 0.59, width)
-        target += this.dir * risk * 0.32
+        target += Math.sign(this.lane - o.lane) * risk * 0.32
         pace = Math.min(pace, 1 - risk * (0.29 - 0.17 * p.agility))
         continue
       }
-      if (gap <= 0 || gap > 3.6) continue
-      if (o.station) continue
+      if (gap <= 0 || gap > 3.6 || Math.abs(o.next.off - now.off) > 1.21) continue
       const stopping = !!o.action || o.speed < 0.3
       const closing = stopping ? speed : speed - o.speed
       const lookahead = clamp(1.42 + closing * (2.05 + 0.48 * p.attention), 1.12, 3.55)
@@ -695,11 +725,12 @@ export class Walker {
       const gap = this.gap(this.peer)
       const closing = p.step + this.peer.speed * now.duration
       const turn = smooth(2.95 + closing, 1.04 + closing, gap)
-      const berth = 1.72 + this.dir * (this.clearance + this.peer.clearance + 0.085) * 0.5
-      target = mix(1.72, berth, turn) - this.radius
+      const middle = (this.lane + this.peer.lane) * 0.5
+      const side = Math.sign(this.lane - this.peer.lane)
+      target = middle + side * (this.clearance + this.peer.clearance + 0.085) * 0.5 * turn
       pace = Math.min(pace, 1 - turn * (0.12 + 0.17 * p.patience))
     }
-    return { target: clamp(target, low, high), pace, low, high }
+    return { target: clamp(target, low, high), pace, low, high, yielding }
   }
 
   private advance(others: Walker[]) {
@@ -707,13 +738,12 @@ export class Walker {
     this.now = this.next
     const { now, p } = this
     this.carry.set(0, 0, 0)
-    this.carryYaw = 0
     ++this.count
     if (this.companion) {
       this.next = this.pairedStep(this.time + (1 - this.phase) * now.duration, -now.side, this.count, now)
       return
     }
-    const nearby = others.filter((o) => o !== this && !o.companion && o.now.pos.distanceToSquared(now.pos) < 16)
+    const nearby = others.filter((o) => o !== this && o.now.pos.distanceToSquared(now.pos) < 16)
     const course = this.navigate(nearby)
     const { low, high } = course
     let { target, pace } = course
@@ -723,16 +753,13 @@ export class Walker {
       // Brake over two contacts. The last short step absorbs the remaining
       // velocity, reaching zero just as the trailing shoe comes to rest.
       const waiting = this.action === 'phone' || this.action === 'look'
-      const edge = now.off < 0.32 ? Math.max(-0.09, low) : Math.min(high, 0.88)
+      const edge = clamp(this.lane + (now.off < this.lane ? -0.48 : 0.48), low, high)
       target = waiting && !settling ? edge : now.off
       pace = settling
         ? (settleDistance * now.velocity.length() * now.duration) / p.step
         : now.move * brakeStride(p)
     }
-    const bend = Math.abs(
-      delta(now.yaw - now.steer, route(now.d + p.step, this.radius, this.dir, now.off).yaw),
-    )
-    const free = Math.min(1 / (1 + 0.34 * bend), now.move + 0.34 + 0.15 * p.agility)
+    const free = Math.min(1, now.move + 0.34 + 0.15 * p.agility)
     const move = Math.min(free, pace)
     const stride =
       p.step * (1 + 0.043 * drift(this.count * 0.38, p.seed + 4) + now.side * (p.asym * 0.2 + p.favor * 0.62))
@@ -745,7 +772,7 @@ export class Walker {
     const steer = (change: number) => clamp(clamp(change, last - shift, last + shift), -shift, shift)
     const lateral = settling ? 0 : steer(intent + 0.25 * last)
     const stepSide = (offset: number) => {
-      const closing = now.side * this.dir * offset < 0
+      const closing = now.side * this.lateralSign * offset > 0
       if (!closing) return offset
       const planted = now.print.clone().sub(now.pos)
       const room = 0.078 + Math.max(0, now.side * planted.dot(across(now.yaw - now.steer)))
@@ -754,13 +781,12 @@ export class Walker {
     const candidate = (amount: number, offset: number) => {
       offset = stepSide(offset)
       const off = now.off + offset
-      const r = this.radius + (off + now.off) * 0.5
       let distance = Math.sqrt(Math.max(0, (amount * stride) ** 2 - offset ** 2))
-      const reach = p.legs * (0.411 - 0.048 * bend)
+      const reach = p.legs * 0.411
       let d = now.d
       for (let i = 0; i < 4; i++) {
-        d = remapDistance(remapDistance(now.d, this.radius, r) + distance, r, this.radius)
-        const excess = route(d, this.radius, this.dir, off).pos.distanceTo(now.print) - reach
+        d = now.d + distance
+        const excess = this.point(d, off).distanceTo(now.print) - reach
         if (excess <= 0.001) break
         distance = Math.max(0, distance - excess)
       }
@@ -777,7 +803,7 @@ export class Walker {
       [move * 0.39, lateral * 0.55],
       [move * 0.29, 0],
     ]
-    if (!stopping) {
+    if (!stopping && !course.yielding) {
       for (const off of [low, high].sort((a, b) => Math.abs(a - target) - Math.abs(b - target))) {
         const step = clamp(off - now.off, -shift, shift)
         if (Math.abs(step) > 0.035 && last * step >= -0.01)
@@ -789,12 +815,12 @@ export class Walker {
     }
     options.push([move * 0.16, 0])
     for (const [amount, side] of options) {
-      if (amount < 0.06 || (move < 0.06 && now.side * this.dir * side < 0)) continue
+      if (amount < 0.06 || (move < 0.06 && now.side * this.lateralSign * side > 0)) continue
       const proposed = candidate(amount, clamp(side, -stride * amount, stride * amount))
       const brake = this.easeApproach(proposed, nearby)
       if ((settling || proposed.move > 0.04) && this.clear(proposed, nearby)) {
         // Only a loss imposed by traffic counts. Ignore short strides on
-        // a bend, deliberate stops and the natural ramp back up to speed.
+        // a voluntary stop or the natural ramp back up to speed.
         const lost = 1 - amount / free
         this.obstruction = stopping ? 0 : Math.max(0.83 * brake, smooth(0.035, 0.7, lost))
         this.next = proposed
@@ -803,12 +829,11 @@ export class Walker {
     }
     // When a sudden stop has boxed us against one edge, plant diagonally
     // back into the free lane once, then complete the pass on that side.
-    if (!stopping && this.passing && this.count >= this.steppingOut && now.move < 0.3) {
+    if (!stopping && !course.yielding && this.passing && this.count >= this.steppingOut && now.move < 0.3) {
       const lateral = steer(clamp(now.off + shift * this.passSide, low, high) - now.off)
-      if (now.side * this.dir * lateral > 0.11) {
+      if (now.side * this.lateralSign * lateral < -0.11) {
         const off = now.off + lateral
-        const routeR = this.radius + now.off
-        const d = remapDistance(remapDistance(now.d, this.radius, routeR) - 0.145, routeR, this.radius)
+        const d = now.d - 0.145
         const proposed = this.plan(d, off, 0.18, -now.side, this.count)
         if (this.clear(proposed, nearby)) {
           this.steppingOut = this.count + 6
@@ -821,10 +846,8 @@ export class Walker {
     // If another walker closes the gap, keep the planted shoe fixed.
     // Pass the remaining momentum to the torso for this weight transfer.
     this.carry.copy(now.velocity)
-    this.carryYaw = now.yawRate
     this.obstruction = stopping ? 0 : 1
     now.velocity.set(0, 0, 0)
-    now.yawRate = 0
     this.next = this.plan(now.d, now.off, 0, -now.side, this.count)
     if (stopping && now.move === 0 && this.prev.move === 0) {
       this.phase = 0
@@ -865,7 +888,26 @@ export class Walker {
 
   tick(dt: number, others: Walker[]) {
     this.time += dt
-    if (this.companion) this.dialogue = conversation(this.time, this.pairSide, this.p.seed + this.companion.p.seed)
+    if (this.companion) {
+      this.dialogue = conversation(this.time, this.pairSide, this.p.seed + this.companion.p.seed)
+      // Both companions shorten their next stride for the same crossing
+      // pedestrian. Only the travel clock slows, never their conversation.
+      if (this.pairSide > 0) {
+        let brake = 0
+        for (const o of others) {
+          if (o.axis !== 'z') continue
+          const gap = o.lane - this.pairDistance(this.time)
+          if (gap < pairApproach || gap > 3.5) continue
+          const cross = (this.lane - o.center.pos.z) * o.dir
+          const after = (this.lane - o.next.pos.z) * o.dir
+          if (cross > -pairWidth && after <= pairWidth) {
+            brake = Math.max(brake, smooth(3.5, pairApproach + 0.12, gap))
+          }
+        }
+        this.pairDelay += dt * brake
+        this.companion.pairDelay = this.pairDelay
+      }
+    }
     if (this.changing) {
       const blend = 1 - Math.exp(-dt * 3.25)
       this.changing = false
@@ -912,18 +954,24 @@ export class Walker {
     this.settled = mix(this.settled, speed < 0.15 ? 1 : 0, 1 - Math.exp(-dt * (2.7 + 2 * this.p.agility)))
     this.updateHands(dt * (1.36 + 0.39 * this.p.agility))
     if (this.station) return
+    this.recycle(others)
+    if (this.pending && !this.action && this.canStop) {
+      this.action = this.pending
+      this.pending = null
+    }
     if (this.automatic && !this.action && !this.peer && this.time >= this.nextEvent) {
       const choice = noise(this.count, this.p.seed + 326)
       const droppedObject = (this.id === 1 && this.time < 3) || choice > 0.93
       const rush = 0.65 * (1 - this.p.patience) - 0.35 * this.p.attention
       const event = droppedObject ? 'pickup' : choice < -0.43 || choice + rush > 0.22 ? 'phone' : 'look'
-      // Finish the bend before choosing to stop, so the inside line stays open.
+      // Keep the entrances clear and leave time for a complete stop in view.
       const crowded = others.some(
-        (o) => o !== this && !o.companion && o.dir === this.dir && o.now.pos.distanceToSquared(this.now.pos) < 1.6,
+        (o) => o !== this && o.now.pos.distanceToSquared(this.now.pos) < 1.6,
       )
       const busy =
         crowded ||
-        Math.abs(this.next.pos.x) > 3.25 ||
+        !this.canStop ||
+        Math.abs(this.next.d) > 3.65 ||
         others.some((o) => o.action && (event === o.action || o.now.pos.distanceToSquared(this.now.pos) < 5))
       if (busy) this.nextEvent = this.time + 4 + 6 * this.p.phase
       else this.request(event)
@@ -959,6 +1007,8 @@ export function closePass(crowd: Walker[], follow: number) {
         b.companion ||
         a.speed < 0.3 ||
         b.speed < 0.3 ||
+        a.axis !== b.axis ||
+        Math.abs(a.lane - b.lane) > 1.8 ||
         a.dir === b.dir ||
         a.action ||
         b.action ||
@@ -967,7 +1017,7 @@ export function closePass(crowd: Walker[], follow: number) {
       )
         continue
       const gap = a.gap(b)
-      if (gap < 2.8 || gap > 9 || b.gap(a) < 2.4) continue
+      if (gap < 2.3 || gap > 12.5 || a.opacity < 0.5 || b.opacity < 0.5) continue
       const p = a.center,
         q = b.center
       const alignment = 1 + cos(p.yaw - q.yaw)
@@ -980,7 +1030,7 @@ export function closePass(crowd: Walker[], follow: number) {
         (a.id === follow ? -3.5 : 0) -
         p.pos.z * 0.19 +
         (a.speed * b.speed < 0.49 ? 4 : 0) +
-        a.dir * (a.offset - b.offset)
+        Math.abs(a.offset - b.offset)
       if (score < best) {
         best = score
         pair = [a, b]
@@ -1001,7 +1051,7 @@ export function walkAround(crowd: Walker[], follow: number) {
   let best = Infinity
   for (const a of crowd)
     for (const b of crowd) {
-      if (a === b || a.station || b.station || a.companion || b.companion || a.dir !== b.dir || a.peer || b.peer || a.action || b.action)
+      if (a === b || a.station || b.station || a.companion || b.companion || a.axis !== b.axis || a.lane !== b.lane || !b.canStop || a.peer || b.peer || a.action || b.action)
         continue
       const gap = a.gap(b)
       if (gap < 2.3 || gap > 6.8 || a.speed < 0.59) continue
@@ -1011,15 +1061,13 @@ export function walkAround(crowd: Walker[], follow: number) {
       const finish = b.now.duration * (1 - b.phase)
       const eta = (gap + b.speed * finish + brakeStride(b.p) * (1 + finalLead) * b.p.step) / speed
       const between = crowd.some(
-        (n) => n !== a && n !== b && !n.companion && n.dir === a.dir && a.gap(n) > 0 && a.gap(n) < gap,
+        (n) => n !== a && n !== b && !n.companion && n.lane === a.lane && a.gap(n) > 0 && a.gap(n) < gap,
       )
-      const room = Math.max(b.next.off - innerLane.low, innerLane.high - b.next.off)
       const cost =
         Math.abs(eta - (2.95 + finish)) +
         Math.abs(a.offset - b.offset) * 0.65 +
-        Math.max(0, Math.abs(b.next.pos.x) - 2.1) * 1.1 +
+        Math.max(0, Math.abs(b.next.d) - 2.1) * 1.1 +
         Math.max(0, 1.02 - speed) * 2 +
-        (b.dir < 0 ? Math.max(0, a.clearance + b.clearance + 0.23 - room) * 6 : 0) +
         (a.avoiding ? 0.65 : 0) +
         (between ? 5 : 0) +
         (a.id === follow ? -2 : 0)

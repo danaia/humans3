@@ -154,6 +154,7 @@ export function handset(seed: number) {
   const clips = [plane]
   return {
     mesh: shell,
+    materials: parts.map((part) => part.material),
     update(clip: T.Plane | null, offset: number) {
       display.scroll(offset)
       if (clip) plane.copy(clip)

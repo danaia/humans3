@@ -75,8 +75,8 @@ export function street(scene: T.Scene) {
   ground(0, 6.2, true)
   // Widen the corner plazas and continue the street between the shops.
   // Each bay owns a disjoint interval of wall, including its awning.
-  box(-6.8, 0.192, -8.61, 1.57, 0.384, 0.64, '#695949')
-  box(-6.8, 0.404, -8.58, 1.65, 0.042, 0.69, '#baac9a')
+  box(-8.2, 0.192, -8.61, 1.57, 0.384, 0.64, '#695949')
+  box(-8.2, 0.404, -8.58, 1.65, 0.042, 0.69, '#baac9a')
   const facade = new T.TextureLoader().load('/cafe.jpg')
   facade.colorSpace = T.SRGBColorSpace
   facade.anisotropy = 8
@@ -154,7 +154,7 @@ export function street(scene: T.Scene) {
       for (let i = 0; i < 5; i++) post(lx, side * (7.5 + i * 1.45), 0.37, 0.74, 0.039, 0.054)
       // Short branching street trees. Clustered leaf geometry casts broken shadows.
       for (const [tx, tz] of [
-        [sign * 5.25, side * 7.32],
+        [sign * 4.75, side * 7.32],
         [sign * 10.25, side * 3.45],
         [sign * 4.6, side * 12.8],
         [sign * 4.6, side * 20.8],

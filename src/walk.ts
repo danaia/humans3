@@ -155,9 +155,8 @@ function swingClearance(
 
 export function pose(w: Walker) {
   const { p, time: t, phase: u, now, next, prev } = w
-  const { pos, yaw: pathYaw } = w.center
+  const { pos, yaw } = w.center
   const carry = now.duration * u * (1 - u) ** 4
-  const yaw = pathYaw + w.carryYaw * carry
   const g = gesture(w)
   const { bend, reach: take, scan } = g
   const facing = rot(yaw)
