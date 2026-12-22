@@ -28,9 +28,10 @@ import {
 import { clamp, smooth, styles } from './identity'
 import { Walker, pi } from './walk'
 import { actions, closePass, population, handStyles, walkAround } from './crowd'
-import { portraits } from './head'
+import { portraits } from './portrait'
 import { contactMap, street } from './street'
 import { actor } from './actor'
+import { focalPixels } from './lod'
 
 const el = (id: string) => document.getElementById(id)!
 const canvas = el('view') as HTMLCanvasElement
@@ -183,7 +184,11 @@ async function start() {
     const activity = el('activity')
     if (activity.textContent !== label) activity.textContent = label
   }
+  function fullBodyDistance(w: Walker) {
+    return w.station ? (w.station.seated ? 3.87 : 4.21) : 4.68
+  }
   function view(name: string, id = -1) {
+    if (name === 'Portrait' && id !== follow) snap = true
     follow = id
     mode = name
     if (follow === -1) {
@@ -191,12 +196,15 @@ async function start() {
       const portrait = camera.aspect < 1
       angle = name === 'Overhead' ? (portrait ? pi / 2 : 0) : portrait ? 0.23 : 0.36
       distance = name === 'Overhead' ? (portrait ? 29 : Math.max(15, 25 / camera.aspect)) : 8.7
+    } else if (name === 'Portrait') {
+      pitch = 0.04
+      angle = 0.26
+      distance = 0.94
     } else {
       pitch = 0.054
       angle = name === 'Front view' ? 0 : name === 'Rear view' ? pi : name === 'Side view' ? -pi / 2 : -1.08
-      distance = 4.68
+      distance = fullBodyDistance(walkers[id])
       if (walkers[id].station) {
-        distance = walkers[id].station?.seated ? 3.87 : 4.21
         pitch = 0.14
         if (name === 'Sidewalk' || name === 'Follow') angle = walkers[id].station?.seated ? -0.65 : 0.74
       }
@@ -238,33 +246,43 @@ async function start() {
       goal.x += Math.sin(target.yaw) * lead
       goal.z += Math.cos(target.yaw) * lead
     }
-    look.lerp(goal, factor)
+    // Raise the target from the start of a zoom so the crown stays in
+    // frame while the camera moves from full-body to facial detail.
+    const close = w ? smooth(fullBodyDistance(w), 1.16, distance) : 0
+    if (close) {
+      goal.lerp(actors[follow].head, close)
+      goal.y -= close * Math.min(0.05, distance * 0.045) * w.p.scale
+    }
+    look.lerp(goal, factor + close * (1 - factor))
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
     const d = distance * (w ? w.p.height / 1.75 : 1) * (innerHeight < 550 ? 1.18 : 1)
     const r = d * Math.cos(pitch)
     const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
     dest.add(look)
-    camera.position.lerp(dest, snap ? 1 : 1 - Math.exp(-dt * 15))
+    camera.position.lerp(dest, snap ? 1 : 1 - (1 - close) * Math.exp(-dt * 15))
     camera.lookAt(look)
     const line = camera.getWorldDirection(new T.Vector3())
+    const focal = focalPixels(camera, canvas.height)
+    const origin = camera.position.dot(line)
     const limit = Math.max(0.04, camera.position.distanceTo(look) - (w ? 1.16 : 3.22))
     propClip.setFromNormalAndCoplanarPoint(line, camera.position.clone().addScaledVector(line, limit))
     for (let i = 0; i < actors.length; i++) {
       // Fade intervening pedestrians without altering their paths or poses.
       let opacity = 1
-      if (w && i !== follow && walkers[i] !== interaction) {
+      if (w && i !== follow && (walkers[i] !== interaction || close > 0.5)) {
         const other = walkers[i].center.pos
         other.y = look.y
         const offset = other.sub(camera.position)
         const depth = offset.dot(line)
         if (depth < camera.position.distanceTo(look) - 0.2) {
           const lateral = Math.abs(offset.x * line.z - offset.z * line.x)
-          const width = interaction ? 0.78 : 0.35
+          const width = interaction && close < 0.5 ? 0.78 : 0.35
           opacity = clamp((lateral - width) / 0.32)
         }
       }
-      actors[i].fade(opacity)
+      const depth = actors[i].head.dot(line) - origin
+      actors[i].setView(opacity, focal / Math.max(0.1, depth))
     }
     snap = false
     dirty =
@@ -333,7 +351,7 @@ async function start() {
   menu(
     'camera',
     'views',
-    ['Street view', 'Overhead', 'Sidewalk', 'Follow', 'Side view', 'Front view', 'Rear view'],
+    ['Street view', 'Overhead', 'Sidewalk', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
     () => mode,
     (name) => {
       if (name === 'Sidewalk') {
@@ -471,7 +489,7 @@ async function start() {
     return a.distanceTo(b)
   }
   function zoom(f: number) {
-    distance = clamp(distance * f, follow < 0 ? 3.5 : 1.5, mode === 'Overhead' ? 34 : 12)
+    distance = clamp(distance * f, follow < 0 ? 3.5 : 0.61, mode === 'Overhead' ? 34 : 12)
     dirty = true
   }
   canvas.onwheel = (e) => {

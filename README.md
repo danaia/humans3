@@ -13,6 +13,7 @@ npm run dev
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
 - **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
 - Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
+- Choose **Portrait** for a head and shoulders view. Use the arrows to compare people, drag to see their profiles and press period to step through a blink. Zooming in from a full-body view also moves the camera target up to the head.
 - Choose 0.25× to study foot roll. Playback speed changes the clock for the whole crowd. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
 
 ## Direct a scenario
@@ -51,6 +52,24 @@ For a planned stop, the leading shoe lands near its final position. The hips con
 
 The simulation advances in steps of at most 1/120 second and includes the fractional step on each display frame. It plans world-space footfalls and carries the body's velocity through them. Two-link inverse kinematics adapts the legs to each body and a separate toe joint lets the heel lift while the forefoot stays down. Each body is built from cross sections and skinned to a generated rig. The local JPEGs are generated surface textures for the faces and storefront.
 
+## Faces and hair
+
+The local Humans 2 studio fits the eight generated faces in `public/faces.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The eyes blink at separate times across the crowd and follow the phone during reading.
+
+Chin-to-crown height divided by cheek width uses the golden ratio as an artistic guide. The fit contributes 72% of the width and height divided by φ contributes 28%. These weights are a design choice. A [review of facial proportions](https://pubmed.ncbi.nlm.nih.gov/38228978/) found no universal ideal ratio. The measured height of the head, the person's build and the fitted facial landmarks still vary.
+
+Each head has 1,152 scalp anchors. Humans 2 supplies curves for swept hair, waves, coils, bobs and longer styles. Short cuts and buns use the same roots. Strand detail increases near the camera and the tips sway with the stride. These are procedural guides with simplified motion. Loose strands can intersect clothing on deep bends.
+
+To regenerate the head data, run `node tools/bake_heads.mjs humans2` with the studio's dependencies and Playwright Chromium installed. The script uses the studio's local face detector, fit, shape controls and groom, then uses its meshoptimizer package to simplify the common face topology. It writes only the packed data and the [ICT](public/ICT-LICENSE.txt) and [hair shader](public/HAIR-SHADER-LICENSE.txt) notices here. Normal playback and tests need only this project.
+
+## Automatic level of detail
+
+Each walker uses one skeleton at all distances. Zoom from **Overhead** to **Portrait** or follow a walker through the crowd to see detail change. Movement, foot placement, avoidance, on-screen resolution and the simulation clock stay the same.
+
+The renderer estimates the projected height of each head using camera depth, field of view and drawing buffer height. The estimate caps the buffer height at 1080 pixels for high-density displays. The four levels in `src/lod.ts` switch around 32, 64 and 130 projected pixels with a 9% margin on either side to avoid flickering during a stride.
+
+Clothing uses progressively coarser panels with fixed seam and cuff vertices. Faces retain the same fitted coordinates, textures and blink shapes. Hair uses fewer points per curve in the distance and adds locks continuously as the head grows on screen. All index ranges are ready before playback. The shadow pass uses the lightest silhouette even when the camera is close. Offscreen bodies can still cast shadows.
+
 ## Regenerate the motion curves (optional)
 
 The viewer includes `src/walks.json`, `src/pickup.json` and `src/phone.json`. Normal playback and tests run locally without Python, a model server or weights. To change the source walks, edit the speeds and seeds in `tools/bake_walks.py`. Edit the wrist and foot targets in `tools/bake_pickup.py` or `tools/bake_phone.py` for the two reaches. The scripts use the [official Kimodo implementation](https://github.com/nv-tlabs/kimodo) on the CPU. The first run downloads the human motion checkpoint from Hugging Face. They use motion constraints with empty prompts, so no language model is required.
@@ -77,4 +96,4 @@ The street uses two looping routes on flat ground. Passing, glances and stops us
 
 ## Verification
 
-`npm test` checks repeatable generation, head proportions, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It also checks deformed shoes against the ground, three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.
+`npm test` checks repeatable generation, head proportions, blink timing, hair roots, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It verifies detail transitions, culling bounds, shadow rendering ranges and ground contact for the rendered shoes at all four detail levels. It also checks three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.

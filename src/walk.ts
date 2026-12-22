@@ -432,6 +432,26 @@ export function pose(w: Walker) {
       rot(0.041 * sin(swing) * energy, 0.014 * cos(2 * swing) * drive, 0.025 * cos(swing) * drive),
     )
   }
-  return { phone, pos, yaw, pelvis, pelvisQ, hemQ, spine, chest, chestQ, neck, neckQ, head, headQ, limbs }
+  return {
+    time: t,
+    glance: w.gaze + scan + 0.48 * headLead,
+    reading: read,
+    swing: wave,
+    energy,
+    phone,
+    pos,
+    yaw,
+    pelvis,
+    pelvisQ,
+    hemQ,
+    spine,
+    chest,
+    chestQ,
+    neck,
+    neckQ,
+    head,
+    headQ,
+    limbs,
+  }
 }
 export type Pose = ReturnType<typeof pose>

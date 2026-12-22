@@ -190,7 +190,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     bend: vary(0.012, 0.077),
     fit: vary(0.91, 1.12),
     phase: rand(),
-    curls: outfit < 8 ? [1, 2, 4, 5].includes(face) : outfit % 3 === 1,
+    cap: (face === 6 && outfit < 8) || outfit === 16,
     glasses: outfit < 8 ? face === 0 || face === 5 : outfit === 10 || outfit === 15,
     bag: outfit < 8 ? face === 3 || face === 6 : outfit === 11 || outfit === 14,
   }

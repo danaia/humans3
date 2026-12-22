@@ -1,0 +1,234 @@
+// Run with Node 22 and the existing Humans 2 studio installed next door.
+// Only the fitted surface, blink and guide paths ship with the crowd.
+import { createServer } from 'vite'
+import { mkdtemp, rm, writeFile, copyFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { resolve, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const root = resolve(process.argv[2] || join(homedir(), 'dev/humans2'))
+const out = fileURLToPath(new URL('../public/', import.meta.url))
+const { chromium } = await import(pathToFileURL(join(root, 'node_modules/playwright/index.mjs')))
+const { default: simplify } = await import(
+  pathToFileURL(join(root, 'node_modules/meshoptimizer/meshopt_simplifier.js'))
+)
+const cacheDir = await mkdtemp(join(tmpdir(), 'stride-studio-'))
+const server = await createServer({
+  root,
+  configFile: false,
+  logLevel: 'error',
+  cacheDir,
+  server: { host: '127.0.0.1', hmr: false, port: 5184 },
+})
+const browser = await chromium.launch({ channel: 'chromium' })
+try {
+  await server.listen()
+  const page = await browser.newPage()
+  await page.route('**/fit', (r) => r.fulfill({ contentType: 'text/html', body: '<html></html>' }))
+  await page.route('**/sheet.jpg', (r) => r.fulfill({ path: join(out, 'faces.jpg') }))
+  await page.goto(server.resolvedUrls.local[0] + 'fit')
+  await page.addScriptTag({ path: join(root, 'node_modules/delaunator/delaunator.min.js') })
+  const encoded = await page.evaluate(bake)
+  const base = Buffer.from(encoded, 'base64')
+  // Simplify the common topology once. Each fit can still use its own
+  // positions, normal field, UVs and eyelid morph at every distance.
+  await simplify.ready
+  const [vertices, count] = new Uint32Array(base.buffer, base.byteOffset, 2)
+  const indices = Uint32Array.from(new Uint16Array(base.buffer, base.byteOffset + 20, count))
+  const template = new Int16Array(base.buffer, base.byteOffset + 20 + count * 2, vertices * 10)
+  const xyz = Float32Array.from(
+    { length: 3 * vertices },
+    (_, i) => template[Math.floor(i / 3) * 10 + (i % 3)],
+  )
+  const levels = [5800, 2200, 800].map((target) => {
+    const [result] = simplify.simplify(indices, xyz, 3, target * 3, 0.02)
+    return Buffer.from(Uint16Array.from(result).buffer)
+  })
+  const sizes = Uint32Array.from(levels, (level) => level.length / 2)
+  const bytes = Buffer.concat([base, Buffer.from(sizes.buffer), ...levels])
+  await writeFile(join(out, 'heads.bin'), bytes)
+  for (const notice of ['ICT-LICENSE.txt', 'HAIR-SHADER-LICENSE.txt'])
+    await copyFile(join(root, 'public', notice), join(out, notice))
+  console.log(
+    'heads.bin',
+    bytes.length,
+    'bytes',
+    Array.from(new Uint32Array(bytes.buffer, bytes.byteOffset, 5)),
+  )
+} finally {
+  await browser.close()
+  await server.close()
+  await rm(cacheDir, { recursive: true, force: true })
+}
+
+async function bake() {
+  const [
+    { loadBasis, sample, edit },
+    { detect },
+    { fitPhoto },
+    { makeGroom },
+    { follicles, shapeGuides, count, segments },
+    { haircut },
+  ] = await Promise.all(
+    ['surface', 'detect', 'photoFit', 'groom', 'hair/guides', 'hair/presets'].map(
+      (n) => import('/src/' + n + '.ts'),
+    ),
+  )
+  const b = await loadBasis()
+  const { skin, ao, left, right } = b.arrays
+  const template = b.subdivide(b.base)
+  const { fields } = makeGroom(template, skin)
+  const xyz = (v, i) => Array.from(v.subarray(3 * i, 3 * i + 3))
+  const fixed = (x) => Math.round(x * 1000)
+
+  // Undo the one level of subdivision for crowd rendering. Each group of
+  // eight triangles starts with the four original corners on alternating rows.
+  const tris = []
+  for (let j = 0; j < skin.length; j += 24) {
+    const q = [skin[j], skin[j + 6], skin[j + 12], skin[j + 18]]
+    if (skin[j + 2] !== skin[j + 22]) throw Error('Unexpected ICT topology')
+    if (q.every((i) => template[i * 3 + 1] < -8.6 || ao[i] < 0.015)) continue
+    tris.push(q[0], q[1], q[2], q[2], q[3], q[0])
+  }
+  const ids = [...new Set(tris)]
+  const skinCount = ids.length
+  ids.push(...new Set([...left, ...right]))
+  const index = new Map(ids.map((id, i) => [id, i]))
+  const triangles = new Uint16Array([...tris, ...left, ...right].map((i) => index.get(i)))
+  const steps = segments / 2 + 1
+  const blocks = [new Uint32Array([ids.length, triangles.length, skinCount, count, steps]), triangles]
+  const both = (name, w) => ({ [name + '_L']: w, [name + '_R']: w })
+  const delta = new Float32Array(b.base.length)
+  b.pose(delta, both('eyeBlink', 1), delta)
+  const blink = b.subdivide(delta)
+  const common = []
+  for (const [k, i] of ids.entries()) {
+    if (k >= skinCount) common.push(...xyz(b.base, i), 1, 0, 0, 0, 0, 0, 0)
+    else
+      common.push(
+        ...xyz(template, i),
+        ao[i],
+        fields[i * 3],
+        fields[i * 3 + 1],
+        fields[i * 3 + 2],
+        ...xyz(blink, i),
+      )
+  }
+  blocks.push(Int16Array.from(common, fixed))
+
+  const roots = follicles(template, skin, fields, 71435)
+  const image = new Image()
+  image.src = '/sheet.jpg'
+  await image.decode()
+  const c = document.createElement('canvas')
+  c.width = c.height = 720
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  const w = image.width / 4
+  for (let f = 0; f < 8; f++) {
+    // The original atlas crops each face very closely. Padding gives the
+    // detector room for the forehead and jaw. Store UVs in the unpadded cell.
+    ctx.fillStyle = '#94807a'
+    ctx.fillRect(0, 0, 720, 720)
+    ctx.drawImage(image, (f % 4) * w, Math.floor(f / 4) * w, w, w, 140, 140, 440, 440)
+    const pts = await detect(c)
+    const { coeff, values, template: control, observed } = fitPhoto(b, pts)
+    // The tightly cropped atlas has no jaw outline. Apply the studio's
+    // shape controls to the parts that the landmarks cannot constrain.
+    const [jaw, chin, cheeks, lips, nose, bridge, age] = [
+      [44, 47, 57, 62, 44, 47, 30],
+      [65, 51, 64, 62, 53, 45, 35],
+      [66, 59, 50, 46, 59, 53, 37],
+      [37, 41, 62, 60, 43, 42, 26],
+      [56, 42, 62, 62, 45, 47, 32],
+      [61, 48, 47, 44, 62, 58, 62],
+      [54, 52, 59, 47, 48, 45, 29],
+      [41, 54, 55, 53, 43, 53, 30],
+    ][f]
+    const rest = edit(b.base, sample(b.base, b.modes, coeff), {
+      ...values,
+      jaw,
+      chin,
+      cheeks,
+      lips,
+      nose,
+      bridge,
+      age,
+    })
+    const open = rest.slice()
+    b.pose(
+      rest,
+      {
+        ...both('mouthSmile', [0.13, 0.07, 0.02, 0.09, 0.16, 0.035, 0.06, 0.1][f]),
+        ...both('eyeSquint', 0.15),
+        ...both('eyeBlink', 0.11 + (values.hood - 45) * 0.003),
+      },
+      open,
+    )
+    const face = b.subdivide(open)
+    for (let i = 17; i <= 26; i++) control[i][1] -= 0.56
+    for (const [i, x, y] of [
+      [103, -5.6, 8.25],
+      [67, -3, 9.55],
+      [10, 0, 10.1],
+      [297, 3, 9.55],
+      [332, 5.6, 8.25],
+      [54, -6.7, 6.3],
+      [284, 6.7, 6.3],
+    ]) {
+      control.push([x, y])
+      observed.push(pts[i])
+    }
+    const tri = Delaunator.from(control).triangles
+    function uv(x, y) {
+      for (let j = 0; j < tri.length; j += 3) {
+        const a = tri[j],
+          d = tri[j + 1],
+          e = tri[j + 2]
+        const [x0, y0] = control[a],
+          [x1, y1] = control[d],
+          [x2, y2] = control[e]
+        const det = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+        const u = ((x - x0) * (y2 - y0) - (x2 - x0) * (y - y0)) / det
+        const v = ((x1 - x0) * (y - y0) - (x - x0) * (y1 - y0)) / det
+        if (u >= -1e-5 && v >= -1e-5 && u + v <= 1.00001)
+          return [0, 1].map((k) =>
+            Math.round(
+              (10000 * ((1 - u - v) * observed[a][k] + u * observed[d][k] + v * observed[e][k] - 140)) / 440,
+            ),
+          )
+      }
+      return [-10000, -10000]
+    }
+    const fit = []
+    for (const [k, i] of ids.entries()) {
+      const chart =
+        k < skinCount && template[3 * i + 2] > 4 ? uv(template[i * 3], template[i * 3 + 1]) : [-10000, -10000]
+      fit.push(...xyz(k < skinCount ? face : rest, i).map(fixed), ...chart)
+    }
+    // Save the fitted roots, so every style attaches to this person's scalp.
+    for (const r of roots) for (let j = 0; j < 3; j++) fit.push(fixed(r.read(face, j)))
+    const lm = b.meta.landmarks
+    fit.push(fixed(face[lm[8] * 3 + 1]), fixed(face[lm[14] * 3] - face[lm[2] * 3]))
+    blocks.push(new Int16Array(fit))
+  }
+  // Sweep, waves, coils, bob and long all use the same follicle addresses.
+  for (const name of ['Sweep', 'Waves', 'Coils', 'Bob', 'Long']) {
+    const curves = new Float32Array((segments + 1) * count * 4)
+    const h = haircut(name)
+    if (name === 'Long') h.length = 28
+    shapeGuides(roots, template, { haircut: h }, curves)
+    const tracks = []
+    for (let i = 0; i < count; i++)
+      for (let j = 0; j <= segments; j += 2) {
+        const offset = (j * count + i) * 4
+        tracks.push(...curves.subarray(offset, offset + 3))
+      }
+    blocks.push(Int16Array.from(tracks, fixed))
+  }
+  let raw = ''
+  for (const block of blocks) {
+    const bytes = new Uint8Array(block.buffer)
+    for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  }
+  return btoa(raw)
+}

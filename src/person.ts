@@ -1,9 +1,11 @@
 import * as T from 'three'
-import { mix, smooth, type Person } from './identity'
+import { chin, crown, mix, smooth, type Person } from './identity'
+import { levelFor } from './lod'
 import { twoLink } from './actions'
 import { pocketSeam } from './phone'
 import { garment, sleeve } from './garment'
-import { buildHead, buildNeck, type Atlas } from './head'
+import { accessories, buildNeck } from './head'
+import { portrait, type Atlas } from './portrait'
 import { ball, pi, rot, sides, sole, type Pose } from './walk'
 import { curve, Skin, tint, v } from './skin'
 
@@ -52,7 +54,7 @@ function sneaker(s: Skin, ankle: number, tip: number, p: Person) {
         c: tint(c, bottom && cos(a) > 0.2 ? 0.69 : 1),
         bind: [ankle, tip, smooth(0.12, 0.141, z)],
       }
-    })
+    }, { rows: [1, 3, 6, 8, 9, 10, 12, 13] })
   }
   for (let i = 0; i < 5; i++) {
     const z = 0.053 + i * 0.011
@@ -109,7 +111,10 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
   const profile = Array.from({ length: rows + 1 }, (_, i) =>
     curve(section, mix(0.013, 1 + 0.144 / legs, i / rows)),
   )
-  s.surface(36, rows, (a, i) => {
+  // The spline clamps at the waistband. Stop at its first endpoint so
+  // a lower-detail strip can't sample a repeated row with no normal.
+  const last = profile.findIndex(([t]) => t >= section.at(-1)![0])
+  s.surface(36, last, (a, i) => {
     const [t, rx, rz, z] = profile[i]
     const fold = 0.029 * sin(7 * a + t * 5 + p.seed) + 0.017 * sin(11 * a - 4 * t) + 0.012 * cos(16 * a)
     const crease =
@@ -144,7 +149,7 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
     const inside = smooth(-0.22, -0.95, side * sin(a))
     const blend = mix(join, smooth(-0.186, -0.052, y), inside)
     return { x: mix(x, span, blend), y, z: mix(depth, dz, blend), c: color, bind: [upper, pelvis, blend] }
-  })
+  }, { rows: [1, 2, 4, 6, 21, 22, 23, 25, 38, 46] })
   sneaker(s, ankle, tip, p)
   return (pose: Pose, i: number) => {
     const { hip, knee, foot } = pose.limbs[i]
@@ -291,9 +296,9 @@ function waistband(s: Skin, p: Person, base: number) {
   )
 }
 
-export function makePerson(p: Person, atlas: Atlas) {
+export function makePerson(p: Person, atlas?: Atlas) {
   const s = new Skin()
-  const skin = atlas(p.face, 0.2, 0.56)
+  const skin = atlas?.tones[p.face] ?? new T.Color()
   const base = s.joint(),
     spine = s.joint(v(0, p.trunk * 0.34, 0)),
     top = s.joint(v(0, p.trunk, 0)),
@@ -304,23 +309,38 @@ export function makePerson(p: Person, atlas: Atlas) {
   waistband(s, p, base)
   garment(s, p, hem, spine, top, clavicles)
   buildNeck(s, top, neck, head, p, skin)
-  buildHead(s, head, p, atlas, skin)
+  if (atlas) accessories(s, head, p, atlas.data)
   const legs = sides.map((side) => leg(s, p, side, base))
   const arms = sides.map((side, i) => arm(s, p, side, skin, clavicles[i]))
-  const mesh = s.mesh()
+  const { mesh, detail } = s.mesh()
+  let level: number | undefined
+  const face = atlas && portrait(p, atlas)
+  if (face) mesh.add(face.mesh)
   return {
     mesh,
+    materials: [mesh.material, ...(face?.materials ?? [])],
+    setDetail(pixelsPerMeter: number) {
+      const pixels = (crown - chin) * p.headScale * pixelsPerMeter
+      level = levelFor(pixels, level)
+      detail(level)
+      face?.detail(level, pixels)
+    },
     update(a: Pose) {
+      // The bones move in world space. Follow the hips with a conservative
+      // reach bound instead of skinning every vertex for frustum culling.
+      mesh.boundingSphere.set(a.pelvis, 0.65 * p.height)
       s.set(base, a.pelvis, a.pelvisQ)
       s.set(hem, a.pelvis, a.hemQ)
       s.set(spine, a.spine, a.pelvisQ.clone().slerp(a.chestQ, 0.52))
       s.set(top, a.chest, a.chestQ)
       s.set(neck, a.neck, a.neckQ)
       s.set(head, a.head, a.headQ)
+      face?.update(a)
       legs.forEach((update, i) => update(a, i))
       arms.forEach((update, i) => update(a, i))
     },
     dispose() {
+      face?.dispose()
       mesh.skeleton.dispose()
       mesh.geometry.dispose()
       mesh.material.dispose()

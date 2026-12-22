@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { Atlas } from './head'
+import type { Atlas } from './portrait'
 import { handset } from './phone'
 import { makePerson } from './person'
 import { v } from './skin'
@@ -87,6 +87,9 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
   return {
     group,
     update,
+    get head() {
+      return a.head
+    },
     hit(ray: T.Ray) {
       if (!a || person.mesh.material.opacity < 0.5) return Infinity
       const intersects = (p: T.Vector3, q: T.Vector3, r: number) => ray.distanceSqToSegment(p, q) < r * r
@@ -103,13 +106,15 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         )
       return found ? a.pelvis.distanceTo(ray.origin) : Infinity
     },
-    fade(opacity: number) {
-      const mat = person.mesh.material
-      mat.opacity = opacity
-      if (mat.transparent !== opacity < 1) {
-        mat.transparent = opacity < 1
-        mat.needsUpdate = true
+    setView(opacity: number, pixelsPerMeter: number) {
+      for (const mat of person.materials) {
+        mat.opacity = opacity
+        if (mat.transparent !== opacity < 1) {
+          mat.transparent = opacity < 1
+          mat.needsUpdate = true
+        }
       }
+      person.setDetail(pixelsPerMeter)
       if (opacity < 0.5) {
         rig.group.visible = false
         if (device) device.mesh.visible = false

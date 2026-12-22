@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mix, clamp } from './identity'
 import { pi, rot } from './walk'
+import { indexLevels, installLevels } from './lod'
 
 export type Tone = T.Color | string
 export type Joint = number
@@ -10,12 +11,27 @@ export type SurfacePoint = { x: number; y: number; z: number; c: Tone; bind: Bin
 export const tint = (color: Tone, k: number) => new T.Color(color).multiplyScalar(k)
 export const v = (x: number, y: number, z: number) => new T.Vector3(x, y, z)
 
+// Resample each span separately, keeping seams, cuffs and other specified
+// landmarks on their original vertices. Adjacent panels can share a border.
+function samples(end: number, step: number, pins: number[]) {
+  const result = [0]
+  let start = 0
+  for (const stop of [...pins, end]) {
+    const count = Math.ceil((stop - start) / step)
+    for (let i = 1; i <= count; i++) result.push(start + Math.round(((stop - start) * i) / count))
+    start = stop
+  }
+  return result
+}
+
+type Pattern = { rows?: number[]; columns?: number[] }
+
 // One skinned draw per pedestrian. Coordinates are relative to the first
 // joint in a blend. The bind skeleton stands upright with both arms down.
 export class Skin {
   private positions: number[] = []
   private colors: number[] = []
-  private indices: number[] = []
+  private indices: number[][] = [[], [], [], []]
   private weights: number[] = []
   private joints: number[] = []
   private rest: T.Vector3[] = []
@@ -31,12 +47,18 @@ export class Skin {
   }
   // Each row winds around the girth. Connect successive rows with shared
   // normals. Shape and clothing functions can vary every sample independently.
-  surface(cols: number, rows: number, point: (a: number, i: number) => SurfacePoint) {
-    this.panel(cols, rows, (j, i) => point((2 * pi * j) / cols, i), true)
+  surface(cols: number, rows: number, point: (a: number, i: number) => SurfacePoint, pins?: Pattern) {
+    this.panel(cols, rows, (j, i) => point((2 * pi * j) / cols, i), pins, true)
   }
   // Open panels can run over a shoulder or along a strap without closing
   // the two edges across the armhole.
-  panel(cols: number, rows: number, point: (j: number, i: number) => SurfacePoint, wrap = false) {
+  panel(
+    cols: number,
+    rows: number,
+    point: (j: number, i: number) => SurfacePoint,
+    pins: Pattern = {},
+    wrap = false,
+  ) {
     const start = this.positions.length / 3
     const stride = wrap ? cols : cols + 1
     for (let i = 0; i <= rows; i++)
@@ -49,12 +71,22 @@ export class Skin {
         this.colors.push(rgb.r, rgb.g, rgb.b)
         this.weights.push(1 - w, w, 0, 0)
         this.joints.push(one, two, 0, 0)
-        if (i !== rows && j < cols) {
-          const a = start + i * stride + j,
-            b = start + i * stride + ((j + 1) % stride)
-          this.indices.push(a, b, a + stride, b, b + stride, a + stride)
+      }
+    const quarters = [1, 2, 3].map((i) => Math.round((cols * i) / 4))
+    for (const [level, step] of [1, 2, 3, 5].entries()) {
+      const x = samples(cols, step, pins.columns ?? quarters)
+      const y = samples(rows, step, pins.rows ?? [Math.round(rows / 2)])
+      const indices = this.indices[level]
+      for (let i = 1; i < y.length; i++) {
+        const row = start + y[i - 1] * stride
+        const next = (y[i] - y[i - 1]) * stride
+        for (let j = 1; j < x.length; j++) {
+          const a = row + x[j - 1],
+            b = row + (x[j] % stride)
+          indices.push(a, b, a + next, b, b + next, a + next)
         }
       }
+    }
   }
   ellipsoid(bind: Bind, center: T.Vector3, size: T.Vector3, c: Tone, q = rot(), n = 12) {
     const steps = Math.max(5, Math.floor(n * 0.6))
@@ -73,10 +105,15 @@ export class Skin {
   }
   // Ascending profile [height, half width, half depth, forward offset, brightness].
   loft(bind: Bind, profile: number[][], c: Tone, cols = 24) {
-    this.surface(cols, profile.length - 1, (a, i) => {
-      const [y, rx, rz, z = 0, k = 1] = profile[i]
-      return { x: rx * Math.sin(a), y, z: z + rz * Math.cos(a), c: tint(c, k), bind }
-    })
+    this.surface(
+      cols,
+      profile.length - 1,
+      (a, i) => {
+        const [y, rx, rz, z = 0, k = 1] = profile[i]
+        return { x: rx * Math.sin(a), y, z: z + rz * Math.cos(a), c: tint(c, k), bind }
+      },
+      { rows: profile.slice(1, -1).map((_, i) => i + 1) },
+    )
   }
   mesh() {
     const geo = new T.BufferGeometry()
@@ -84,22 +121,23 @@ export class Skin {
     geo.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3))
     geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(this.joints, 4))
     geo.setAttribute('skinWeight', new T.Float32BufferAttribute(this.weights, 4))
-    geo.setIndex(this.indices)
+    geo.setIndex(this.indices[0])
     geo.computeVertexNormals()
     const mesh = new T.SkinnedMesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 }))
+    const detail = installLevels(mesh, indexLevels(this.indices))
     this.bones.forEach((b, i) => {
       b.position.copy(this.rest[i])
       mesh.add(b)
     })
     mesh.bind(new T.Skeleton(this.bones))
-    mesh.frustumCulled = false
+    mesh.boundingSphere = new T.Sphere()
     mesh.castShadow = mesh.receiveShadow = true
     this.positions = []
     this.weights = []
     this.indices = []
     this.joints = []
     this.colors = []
-    return mesh
+    return { mesh, detail }
   }
 }
 

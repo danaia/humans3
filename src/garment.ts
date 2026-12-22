@@ -101,7 +101,7 @@ export function sleeve(
       c: tint(shirt, (1 + 2 * fold) * (i === 0 ? 0.47 : i < 4 ? 0.87 : 1)),
       bind: join(y),
     }
-  })
+  }, { rows: [1, 3, rows, rows + cap / 2] })
 }
 
 export function garment(s: Skin, p: Person, hem: number, spine: number, top: number, clavicles: number[]) {
@@ -204,8 +204,13 @@ export function garment(s: Skin, p: Person, hem: number, spine: number, top: num
     }
     return point
   }
+  // The two halves of the armhole span exactly two sleeve quadrants.
+  // Keep them in step even on the coarsest mesh, and retain the lapel fold.
+  const seams = [1, body, rows - capRows / 2, rows, rows + capRows / 2, 2 * rows - body, 2 * rows - 1]
   if (jacket) {
-    s.panel(48, 2 * rows, (j, row) => front(j - 24, row))
+    s.panel(48, 2 * rows, (j, row) => front(j - 24, row), {
+      rows: seams, columns: [17, 18, 19, 20, 24, 28, 29, 30, 31],
+    })
     for (let i = 5; i <= body; i += 7) {
       const { x, y, z, bind } = front(7, i)
       s.ellipsoid(
@@ -217,7 +222,7 @@ export function garment(s: Skin, p: Person, hem: number, spine: number, top: num
         8,
       )
     }
-  } else s.panel(40, 2 * rows, (j, row) => panel(j / 20 - 1, row))
+  } else s.panel(40, 2 * rows, (j, row) => panel(j / 20 - 1, row), { rows: seams })
 
   if (p.bag) {
     const pack = p.outfit % 2 ? '#413732' : '#302f31'
@@ -257,7 +262,7 @@ export function garment(s: Skin, p: Person, hem: number, spine: number, top: num
           c: tint(pack, seam ? 0.48 : pocket ? 1.28 : 1),
           bind: top,
         }
-      })
+      }, { rows: [1, 2, outline.length - 2] })
     }
     // Trace both straps over the actual shoulder surface and around the
     // ribs. Keep the padding soft and thin at the stitched edges.
@@ -293,5 +298,5 @@ export function garment(s: Skin, p: Person, hem: number, spine: number, top: num
       c: tint(jacket ? inner : shirt, [0.92, 0.83, 0.91, 0.98, 0.82, 0.42][i]),
       bind: top,
     }
-  })
+  }, { rows: [1, 3, 4] })
 }
