@@ -1,6 +1,6 @@
 import { Vector3 as V, Quaternion as Q, Plane } from 'three'
 import type { Walker } from './crowd'
-import { clamp, mix, smooth, noise } from './identity'
+import { clamp, mix, smooth, noise, type Person } from './identity'
 import { phoneHeight, pocketSeam } from './phone'
 import pickup from './pickup.json'
 import phone from './phone.json'
@@ -314,6 +314,14 @@ function checkTarget(w: Walker, g: Gesture, facing: Q, pelvis: V, pelvisQ: Q) {
   return { wrist, weight: g.reading, palm, rotation, offset, visible: depth < 1, ground: null, clip, swipe }
 }
 
+// Wrist to handset centre and palm orientation, both in handset space.
+// Share the same fit between the arm solve and the closed fingers.
+export function callGrip(p: Person, side: number) {
+  const offset = new V(0.002 * side, p.feminine ? 0.083 : 0.091, -0.034).multiplyScalar(p.scale)
+  const palm = turn(0, 0, 1, -side * 1.43).multiply(side < 0 ? gripQ : new Q(-0.5, -0.5, -0.5, 0.5))
+  return { offset, palm }
+}
+
 // Put the earpiece just over the ear canal with the glass facing in.
 // Phone-local +Y points up and back, leaving the microphone by the jaw.
 export function callTarget(w: Walker, head: V, headQ: Q) {
@@ -322,13 +330,11 @@ export function callTarget(w: Walker, head: V, headQ: Q) {
   const ear = new V(side * width, 0.004 * p.headScale, -0.014 * p.headScale).applyQuaternion(headQ).add(head)
   const rotation = headQ.clone()
     .multiply(turn(0, 0, 1, -0.062 * side))
-    .multiply(turn(1, 0, 0, p.feminine ? -0.43 : -0.54))
+    .multiply(turn(1, 0, 0, p.feminine ? -0.71 : -0.76))
     .multiply(turn(0, 1, 0, side * half))
-  const offset = new V(0.071 * side, 0.086, -0.035).multiplyScalar(p.scale)
+  const { offset, palm } = callGrip(p, side)
   const wrist = ear.sub(new V(0, 0.058, -0.006).multiplyScalar(p.scale).add(offset).applyQuaternion(rotation))
-  const palm = rotation.clone()
-    .multiply(turn(0, 0, 1, -side * (half + 0.69)))
-    .multiply(side < 0 ? gripQ : new Q(-0.5, -0.5, -0.5, 0.5))
+  palm.premultiply(rotation)
   return { wrist, palm, rotation, offset, weight: 1, visible: true, ground: null, clip: null, swipe: null }
 }
 

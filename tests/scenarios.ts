@@ -1,7 +1,7 @@
 import { Line3, Vector3 as V } from 'three'
 import { cast, chin } from '../src/identity'
 import { Walker, closePass, population, walkAround, handStyles } from '../src/crowd'
-import { glassZ, pocketSeam, phoneHeight } from '../src/phone'
+import { glassZ, pocketSeam, phoneHeight, phoneWidth, rimRadius } from '../src/phone'
 import { makePerson } from '../src/person'
 import { pose } from '../src/walk'
 
@@ -464,3 +464,38 @@ for (let n = 0; n < 20 / dt; n++) {
 }
 if (Math.min(...talking, ...listening, ...illustrated) < 1 / dt || independent < 4 / dt)
   throw Error('Missing independent speech, listening or hand gestures')
+
+// Inspect the skin in phone space, with positive X toward the nose on
+// either hand. A correct wrist target alone doesn't guarantee a grip.
+for (const w of callers) {
+  const person = makePerson(w.p, undefined, w.callSide)
+  const frame = pose(w)
+  const phone = frame.phone!
+  const wrist = frame.limbs.find((l) => l.calling)!.wrist
+  person.update(frame)
+  const { mesh } = person
+  mesh.updateMatrixWorld()
+  const hand = mesh.skeleton.bones.findIndex((b) => b.position.equals(wrist))
+  const { position, skinIndex } = mesh.geometry.attributes
+  const inverse = phone.rotation.clone().invert()
+  const point = new V()
+  const fingers = new Set<number>()
+  let thumb = false, outward = false
+  for (let i = 0; i < position.count; i++) {
+    if (skinIndex.getX(i) !== hand) continue
+    point.fromBufferAttribute(position, i)
+    mesh.applyBoneTransform(i, point).sub(phone.position).applyQuaternion(inverse).divideScalar(phone.scale)
+    const { y, z } = point
+    const x = -w.callSide * point.x
+    const dx = Math.max(0, Math.abs(x) - phoneWidth / 2 + rimRadius)
+    const dy = Math.max(0, Math.abs(y) - phoneHeight / 2 + rimRadius)
+    const gap = Math.hypot(dx, dy, z) - rimRadius
+    if (gap < -1e-5) throw Error('Hand pierced the case')
+    if (x < -phoneWidth / 2 && y > 0.012 && z > 0.01) outward = true
+    if (gap > 0.0005 || Math.abs(z) > 0.001) continue
+    if (x < 0 && Math.abs(y) < 0.01) thumb = true
+    if (x > 0) fingers.add(Math.floor(y / 0.02))
+  }
+  if (!thumb || !outward || fingers.size !== 4) throw Error('Call grip missed a long edge')
+  person.dispose()
+}

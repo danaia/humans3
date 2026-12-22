@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { Person } from './identity'
 
 export const phoneHeight = 0.157
+export const phoneWidth = 0.079
+export const rimRadius = 0.006
 
 // The stitching and the insertion target share the same pelvis-local seam.
 export function pocketSeam(p: Person, side: number) {
@@ -139,7 +141,7 @@ function screen(seed: number) {
 // The screen faces the reader (-Z). Build it only when a phone first appears.
 export function handset(seed: number) {
   const shell = new T.Mesh(
-    new RoundedBoxGeometry(0.079, phoneHeight, 0.012, 3, 0.006),
+    new RoundedBoxGeometry(phoneWidth, phoneHeight, 2 * rimRadius, 3, rimRadius),
     new T.MeshStandardMaterial({ color: 0x242936, roughness: 0.42 }),
   )
   const camera = new T.Mesh(

@@ -420,7 +420,7 @@ export function pose(w: Walker) {
           0.002 * breath +
           blocked * (s * p.asym * 0.022 + 0.004)) +
       0.005 * holding
-    const protract = free * (0.008 * tuck - 0.009 * armPhase) + 0.012 * holding
+    const protract = free * (0.008 * tuck - 0.009 * armPhase) + (calling ? -0.018 : 0.012 * holding)
     const lever = (s * p.scale) / p.socket
     const clavicleQ = chestQ.clone().multiply(rot(-lever * protract, 0, lever * shrug))
     const shoulder = new V(s * p.socket, -0.014, p.shoulderSet).applyQuaternion(clavicleQ).add(chest)

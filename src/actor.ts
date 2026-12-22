@@ -49,7 +49,7 @@ function skeleton() {
 }
 
 export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
-  const person = makePerson(w.p, atlas)
+  const person = makePerson(w.p, atlas, w.callSide)
   // A shadow map stores depth, not opacity. Thin its coverage in light
   // space so a walker fading at a facade doesn't leave a solid silhouette.
   const coverage = { value: 1 }

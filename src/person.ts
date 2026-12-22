@@ -2,6 +2,7 @@ import * as T from 'three'
 import { chin, crown, mix, smooth, type Person } from './identity'
 import { levelFor } from './lod'
 import { twoLink } from './actions'
+import { buildCallGrip } from './callGrip'
 import { glassZ, pocketSeam } from './phone'
 import { garment, sleeve } from './garment'
 import { accessories, buildNeck } from './head'
@@ -198,12 +199,23 @@ function makeThumb(s: Skin, palm: T.Vector3, side: number, h: number, skin: T.Co
   return { a, b, first, end: v(0, -34 * mm, 0) }
 }
 
-function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) {
+function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number, calling: boolean) {
   const { socket: shoulder, arm, forearm, scale: k } = p
   const upper = s.joint(v(side * shoulder, p.trunk, 0))
   const lower = s.joint(v(side * shoulder, p.trunk - arm, 0))
   const hand = s.joint(v(side * shoulder, p.trunk - arm - forearm, 0))
   sleeve(s, p, side, clavicle, upper, lower, skin)
+  const updateArm = (pose: Pose, i: number) => {
+    const { shoulder, clavicleQ, elbow, wrist, upperQ, foreQ, handQ } = pose.limbs[i]
+    s.set(clavicle, pose.chest, clavicleQ)
+    s.set(upper, shoulder, upperQ)
+    s.set(lower, elbow, foreQ)
+    s.set(hand, wrist, handQ)
+  }
+  if (calling) {
+    buildCallGrip(s, hand, p, side, skin)
+    return updateArm
+  }
   const h = k * (p.feminine ? 0.93 : 1.04)
   const palm = v(side * shoulder, p.trunk - arm - forearm, 0)
   s.ellipsoid(
@@ -232,12 +244,8 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
   })
   const thumb = makeThumb(s, palm, side, h, skin)
   return (pose: Pose, i: number) => {
-    const { shoulder, clavicleQ, elbow, wrist, upperQ, foreQ, handQ } = pose.limbs[i]
-    s.set(clavicle, pose.chest, clavicleQ)
-    s.set(upper, shoulder, upperQ)
-    s.set(lower, elbow, foreQ)
-    s.set(hand, wrist, handQ)
-    const { curl, texting, pinch, slide, calling } = pose.limbs[i]
+    updateArm(pose, i)
+    const { wrist, handQ, curl, texting, pinch, slide } = pose.limbs[i]
     // Curl around the two long edges of the case. Keep each middle joint
     // above the glass, and respect the finger lengths of this particular hand.
     const digit = (
@@ -247,30 +255,23 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
       q2: T.Quaternion,
       index: number,
     ) => {
-      if ((pinch || calling) && pose.phone) {
+      if (pinch && pose.phone) {
         const { position, rotation, scale } = pose.phone
-        const grip = calling ? 1 : pinch
-        // Rest the fingertips on the case and the thumb beneath its
-        // bottom edge. The grip mirrors when the caller changes sides.
-        const target = calling
-          ? index < 0
-            ? v(0.018 * side, -0.084, 0.003)
-            : v((0.008 + index * 0.011) * side, 0.044 - index * 0.014, index === 3 ? 0.006 : 0.015)
-          : index < 0
-            ? v(0.047, 0.052, -0.003)
-            : v(index ? -0.046 : -0.024, 0.008 + index * 0.017 - slide * 0.035, index ? -0.003 : -0.015)
+        const target = index < 0
+          ? v(0.047, 0.052, -0.003)
+          : v(index ? -0.046 : -0.024, 0.008 + index * 0.017 - slide * 0.035, index ? -0.003 : -0.015)
         target.multiplyScalar(scale).applyQuaternion(rotation).add(position)
         const length = end.length()
         target
           .sub(start)
           .clampLength((first + length) * 0.6, (first + length) * 0.995)
           .add(start)
-        const pole = v(index < 0 ? -side : 0, 0, calling ? 1 : -1).applyQuaternion(rotation)
+        const pole = v(index < 0 ? -side : 0, 0, -1).applyQuaternion(rotation)
         const mid = twoLink(start, target, pole, first, length)
-        q1.slerp(new T.Quaternion().setFromUnitVectors(down, mid.clone().sub(start).normalize()), grip)
+        q1.slerp(new T.Quaternion().setFromUnitVectors(down, mid.clone().sub(start).normalize()), pinch)
         q2.slerp(
           new T.Quaternion().setFromUnitVectors(end.clone().normalize(), target.sub(mid).normalize()),
-          grip,
+          pinch,
         )
       }
       s.set(a, start, q1)
@@ -361,7 +362,7 @@ function waistband(s: Skin, p: Person, base: number) {
   )
 }
 
-export function makePerson(p: Person, atlas?: Atlas) {
+export function makePerson(p: Person, atlas?: Atlas, callSide = 0) {
   const s = new Skin()
   const skin = atlas?.tones[p.face] ?? new T.Color()
   const base = s.joint(),
@@ -376,7 +377,7 @@ export function makePerson(p: Person, atlas?: Atlas) {
   buildNeck(s, top, neck, head, p, skin)
   if (atlas) accessories(s, head, p, atlas.data)
   const legs = sides.map((side) => leg(s, p, side, base))
-  const arms = sides.map((side, i) => arm(s, p, side, skin, clavicles[i]))
+  const arms = sides.map((side, i) => arm(s, p, side, skin, clavicles[i], side === callSide))
   const { mesh, detail } = s.mesh()
   let level: number | undefined
   const face = atlas && portrait(p, atlas)

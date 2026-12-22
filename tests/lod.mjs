@@ -27,7 +27,7 @@ assert.equal(levelFor(300, 3), 0)
 const totals = [0, 0, 0, 0]
 const people = population(1)
 for (const walker of people) {
-  const p = makePerson(walker.p, atlas)
+  const p = makePerson(walker.p, atlas, walker.callSide)
   const body = p.mesh
   const head = body.children.find((child) => child instanceof Mesh)
   const hair = head.children[0]
