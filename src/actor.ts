@@ -65,11 +65,11 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
     person.update(a)
     if (a.phone) {
       if (!device) {
-        device = handset()
+        device = handset(w.p.seed)
         group.add(device.mesh)
       }
       device.mesh.visible = true
-      device.setPocket(a.phone.clip)
+      device.update(a.phone.clip, a.phone.swipe?.offset ?? 0)
       device.mesh.position.copy(a.phone.position)
       device.mesh.quaternion.copy(a.phone.rotation)
       device.mesh.scale.setScalar(a.phone.scale)
@@ -89,6 +89,9 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
     update,
     get head() {
       return a.head
+    },
+    get phone() {
+      return a.phone
     },
     hit(ray: T.Ray) {
       if (!a || person.mesh.material.opacity < 0.5) return Infinity

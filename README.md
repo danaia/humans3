@@ -14,6 +14,7 @@ npm run dev
 - **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
 - Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
 - Choose **Portrait** for a head and shoulders view. Use the arrows to compare people, drag to see their profiles and press period to step through a blink. Starting a scenario keeps this close-up. Try **Near miss** at 0.25× to see the eyes lead the head and the brows rise before the walkers pass. Zooming in from a full-body view also moves the camera target up to the head.
+- With the opening cast, watch **02** and **15** exchange a glance and a smile in the first two seconds. Follow **07** at about seven seconds to see a frown build during a forced wait. Leave automatic events on for these examples.
 - Choose 0.25× to study foot roll. Playback speed changes the clock for the whole crowd. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
 
 ## Direct a scenario
@@ -50,6 +51,8 @@ Each walker looks up to 2.3 seconds ahead to compare openings on either side of 
 
 For a planned stop, the leading shoe lands near its final position. The hips continue forward as the trailing shoe settles. The knees soften and the torso shifts over the supporting leg. Patience and agility affect the width, stagger and timing of the stop.
 
+The hips load the planted foot and the chest counterbalances. The torso and arms carry some of the previous stride's speed through a stop or restart. The forearm follows the upper arm with a small delay applied to the motion curves when the gait is blended. When a sudden yield leaves a foot ahead of the hips, the supporting knee straightens gradually as the other foot comes back underneath the body.
+
 The simulation advances in steps of at most 1/120 second and includes the fractional step on each display frame. It plans world-space footfalls and carries the body's velocity through them. Two-link inverse kinematics adapts the legs to each body and a separate toe joint lets the heel lift while the forefoot stays down. Each body is built from cross sections and skinned to a generated rig. The local JPEGs are generated surface textures for the faces and storefront.
 
 ## Faces and hair
@@ -58,7 +61,9 @@ The local Humans 2 studio fits the eight generated faces in `public/faces.jpg` t
 
 During each crowd scan, a walker samples the route about 1½ and 3–4 steps ahead, including the lateral movement of the planned step. If someone is on a crossing path, the walker briefly tracks their predicted position, then looks back into the open lane. The eyes move first and recenter as the head catches up. During a phone check they converge on small patches of the moving screen.
 
-Each walker has a lightweight controller in `src/attention.ts`. Attention, patience and temperament shape the response to a close pass. Someone in a hurry may press their lips, while a more relaxed walker may give a small nod or smile as the way clears. Seeded variation adds quieter expressions between encounters. The controller runs on the simulation clock and needs no model server.
+Each walker has a lightweight controller in `src/attention.ts`. With room to pass, a walker may make eye contact, briefly raise their brows, nod and smile. The other walker can return the greeting a fraction of a second later. Temperament, attention and a pause between greetings keep these exchanges occasional.
+
+A predicted near miss briefly lifts the brows. Walkers squeezed on both sides can start frowning while still moving. Forced braking or a wait deepens the frown as the inner brows draw together, the corners of the mouth turn down and the jaw tightens. Patience affects how quickly this builds. The expression fades as the route opens. Ordinary bends and voluntary stops do not count as obstructions. Seeded variation adds quieter expressions between encounters. The controller runs on the simulation clock and needs no model server.
 
 Five sets of facial movements adapted from `humans2/src/faceRig.ts` animate the cheeks and smile, lip tension, raised brows, brow furrow and jaw. All walkers share the packed mesh offsets and changes to surface normals at every detail level. The GPU blends them using each walker's current expression weights, with independent timing for blinks.
 

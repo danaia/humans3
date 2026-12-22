@@ -70,7 +70,10 @@ function footPose(w: Walker, side: number, motion: Sample) {
   const air = arc * smooth(0.01, 0.25, travel)
   const tip = ball * sin(pitch) + (toe - ball) * smoothMax(0, sin(toePitch), 0.24 * air)
   const floor = sole * cos(pitch) + smoothMax(heel * sin(pitch), tip, 0.064 * air)
-  const lift = sole + p.lift * motion[`${leg}Lift`] * Math.max(a.move, b.move)
+  // Gathering the feet after yielding can be much shorter than the last
+  // stride. Keep the free shoe low on that small recovery step.
+  const swing = Math.min(Math.max(a.move, b.move), 0.12 + travel / (1.85 * p.step))
+  const lift = sole + p.lift * motion[`${leg}Lift`] * swing
   ankle.y = p.foot * (floor + air * smoothMax(0.013, lift - floor, 0.025))
   const q = rot(yaw, pitch)
   const joint = new V(0, -sole * p.foot, ball * p.foot).applyQuaternion(q).add(ankle)
@@ -143,7 +146,9 @@ function swingClearance(
 
 export function pose(w: Walker) {
   const { p, time: t, phase: u, now, next, prev } = w
-  const { pos, yaw } = w.center
+  const { pos, yaw: pathYaw } = w.center
+  const carry = now.duration * u * (1 - u) ** 4
+  const yaw = pathYaw + w.carryYaw * carry
   const g = gesture(w)
   const { bend, reach: take, scan } = g
   const facing = rot(yaw)
@@ -155,6 +160,8 @@ export function pose(w: Walker) {
   const reach = clamp(p.step / (0.8 * p.legs), 0.58, 1.12)
   const tempo = clamp(p.cadence / 110, 0.76, 1.26)
   const energy = drive * reach * (0.61 + 0.39 * tempo)
+  const upperDrive = mix(drive, w.momentum, 0.46)
+  const upperEnergy = upperDrive * reach * (0.61 + 0.39 * tempo)
   const turn = delta(now.yaw, next.yaw)
   const headLead = mix(delta(prev.yaw, now.yaw), turn, transfer)
 
@@ -170,13 +177,23 @@ export function pose(w: Walker) {
   // the gap. When resting, rock much more slowly from one hip to the other.
   const seated = w.station?.seated
   const rest = smooth(0, 1, w.rest) * (1 - bend)
+  const blocked = w.attention.frustration * (1 - bend) * (1 - g.reading)
+  const breath = sin((1.42 + 0.41 * p.agility) * t + p.seed + 0.4 * slow(51, 0.33))
   const balance =
     rest *
     (seated ? 0.22 : 1) *
-    ((p.phase - 0.5) * 0.049 + 0.024 * sin(t * (0.78 + 0.36 * p.agility) + p.seed))
+    ((p.phase - 0.5) * 0.049 +
+      0.024 * sin(t * (0.78 + 0.36 * p.agility) + p.seed) +
+      blocked * (p.asym < 0 ? -0.017 : 0.017))
+  // Load the new foot just after contact. The pelvis travels a few
+  // millimetres farther over that leg while the rib cage counterbalances.
+  const weight = (1 + 0.19 * p.mass - 0.12 * p.agility) * (1 + 0.14 * slow(52, 0.54))
+  const load = sin(wave - 0.18) * drive * weight
+  const settle = (0.5 + 0.5 * cos(2 * wave - 0.64)) * drive * weight
   const pivot = clamp(0.52 * headLead, -0.24, 0.24) * drive
   const shift =
     motion.shift * (p.shift / 0.035) * drive * (1 + 0.1 * slow(9)) +
+    0.006 * load +
     p.favor * drive * (0.075 - 0.062 * cos(2 * wave)) +
     0.023 * scan -
     0.016 * w.caution +
@@ -185,15 +202,18 @@ export function pose(w: Walker) {
     0.024 * now.side * (loading - unloading) +
     (1 - drive) * 0.012 * slow(29, 0.39) +
     g.reading * (g.check?.[0] ?? 0) * 0.6
-  const surge = motion.surge * 0.58 * energy + 0.021 * brake * p.scale
+  const surge = motion.surge * 0.58 * energy + (0.021 * brake - 0.012 * w.acceleration) * p.scale
   const pelvis = pos.clone().addScaledVector(across(yaw), shift).addScaledVector(forward(yaw), surge)
   // A sudden yield cancels the next footfall. Continue at the incoming
   // velocity at contact, then absorb it over the planted leg within this step.
-  pelvis.addScaledVector(w.carry, now.duration * u * (1 - u) ** 6)
+  pelvis.addScaledVector(w.carry, carry)
   if (take)
     pelvis.lerp(new V(take[0], 0, take[2]).multiplyScalar(p.scale).applyQuaternion(facing).add(pos), bend)
   const tilt =
-    motion.hipRoll * (p.roll / 0.086) * drive + 0.018 * slow(31, 0.42) * (1 - drive) + balance * 0.82
+    motion.hipRoll * (p.roll / 0.086) * drive +
+    0.014 * load +
+    0.018 * slow(31, 0.42) * (1 - drive) +
+    balance * 0.82
   const pelvisQ = rot(
     yaw + motion.hipYaw * (p.twist / 0.11) * energy + 0.34 * pivot + 0.082 * w.caution * (1 - bend),
     0.04 + motion.lean * drive + 0.6 * bend * (take?.[3] ?? 0),
@@ -201,11 +221,23 @@ export function pose(w: Walker) {
   )
   const hips = sides.map((s) => new V(p.hip * s, 0, 0).applyQuaternion(pelvisQ))
   const feet = sides.map((s) => footPose(w, s, motion))
-  const rise = motion.rise * (p.rise / 0.044) * drive
-  let y = p.legs * 0.992 + sole * p.foot - 0.006 + (rise - 0.017 * drive) * reach
+  const rise = motion.rise * (p.rise / 0.044) * drive * (0.89 - 0.1 * blocked)
+  let y = p.legs * 0.992 + sole * p.foot - 0.006 + (rise - 0.017 * drive) * reach - 0.004 * settle
   if (seated) y = 0.425 + 0.099 * p.scale
-  else y += rest * (0.009 + 0.006 * p.agility) - 0.011 * brake
+  else y += rest * (0.009 + 0.006 * p.agility - 0.009 * blocked) - 0.011 * brake
   if (take) y = mix(y, take[1] * p.scale, bend)
+  // A sudden yield can leave a shoe well in front of the pelvis. As it
+  // lifts, release the old leg's height constraint over the weight transfer
+  // so the supporting knee straightens gradually instead of springing up.
+  const gather = smooth(0.45, 0.05, now.move) * smooth(0.22, 0.65, prev.move)
+  if (gather > 0 && !seated) {
+    const hip = hips[now.side < 0 ? 1 : 0]
+    const dx = now.pos.x + (pelvis.x - pos.x) + hip.x - prev.print.x
+    const dz = now.pos.z + (pelvis.z - pos.z) + hip.z - prev.print.z
+    const height = Math.sqrt(Math.max(0, p.legs ** 2 - dx * dx - dz * dz)) + sole * p.foot - hip.y
+    const hold = smooth(0, p.support + 0.04, u) * smooth(0.83, p.support + 0.04, u)
+    y -= gather * hold * smoothMax(0, y - height, 0.012)
+  }
   for (let i = 0; i < 2; i++) {
     const foot = feet[i]
     const offset = hips[i].clone().add(pelvis).sub(foot.ankle)
@@ -223,9 +255,9 @@ export function pose(w: Walker) {
   }
   pelvis.y = y
 
-  const breath = sin(1.68 * t + p.seed) * 0.003
   const sway =
-    motion.sway * drive -
+    motion.sway * upperDrive +
+    0.006 * load -
     0.092 * headLead * drive +
     0.068 * w.caution +
     p.favor * 0.3 * drive +
@@ -234,18 +266,23 @@ export function pose(w: Walker) {
     p.lean * (0.26 + 0.35 * drive) +
     0.033 * (tempo - 1) * drive +
     0.021 * slow(12, 0.4) +
-    motion.lean * drive +
+    motion.lean * upperDrive +
+    0.024 * w.acceleration -
+    0.006 * breath -
+    0.016 * blocked +
     0.035 * brake
   pitch += (g.check?.[3] ?? 0) * g.reading * 0.82 + (seated ? 0.16 : 0) + 0.011 * rest * slow(45)
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   const twist =
-    motion.chestYaw * energy * (1 + 0.1 * slow(33)) +
+    motion.chestYaw * upperEnergy * (1 + 0.1 * slow(33)) +
+    0.08 * w.attention.headYaw * (1 - bend) * (1 - g.reading) +
     0.28 * scan +
     (take?.[4] ?? 0) * bend +
     0.46 * w.caution * (1 - bend) * (1 - 0.55 * g.reading) +
     0.062 * rest * slow(43, 0.48) +
     g.reading * (g.check?.[4] ?? 0) * 0.64
-  const chestQ = rot(yaw + twist + 0.024 * slow(13) + 0.35 * pivot, pitch, motion.chestRoll * drive)
+  const roll = motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance
+  const chestQ = rot(yaw + twist + 0.024 * slow(13) + 0.35 * pivot, pitch, roll)
   // The lower back curves slightly forward, then the rib cage settles
   // back above the hips. Release that counter-curve during a full bend.
   const lumbar = p.scale * 0.012 * (1 - bend)
@@ -256,7 +293,7 @@ export function pose(w: Walker) {
     )
   const chest = spine
     .clone()
-    .add(new V(0, p.trunk * 0.66 + breath, -lumbar).applyQuaternion(rot(yaw, pitch, sway)))
+    .add(new V(0, p.trunk * 0.66 + 0.0035 * breath, -lumbar).applyQuaternion(rot(yaw, pitch, sway)))
   // Make up for different arm lengths by sinking farther into the knees.
   // Both prints stay fixed while the hand closes on the ground target.
   if (take) {
@@ -327,23 +364,31 @@ export function pose(w: Walker) {
     const side = s > 0 ? 'Left' : 'Right'
     const arm = motion[`${side}Upper`]
     const fore = motion[`${side}Fore`]
-    const armPhase = ((arm - 0.14) * drive) / 0.27
+    const armPhase = ((arm - 0.14) * upperDrive) / 0.27
     const tuck = w.armTuck[i]
     // Each arm has its own slow rhythm. A small elbow draw leads the
     // wrist roll, and the fingers close gently as the arm relaxes.
     const tone = slow(64 + i, 0.57)
     const lift = smooth(0.26, 0.87, tone)
-    const trail = sin(wave - 0.43 - p.lag) * s * drive
+    const trail = sin(wave - 0.43 - p.lag) * s * upperDrive
     const free = (1 - bend) * (1 - strap) * (s < 0 ? 1 - g.reading : 1)
     // Elevation and protraction pivot at the sternum. The sleeve and
     // shoulder socket share the rotation, leaving the collar in place.
     const holding = s < 0 ? g.reading : strap
-    const shrug = free * (0.005 * lift - 0.003 * trail + 0.003 * tuck) + 0.005 * holding
+    const shrug =
+      free *
+        (0.005 * lift -
+          0.004 * trail +
+          0.003 * tuck +
+          0.002 * breath +
+          blocked * (s * p.asym * 0.022 + 0.004)) +
+      0.005 * holding
     const protract = free * (0.008 * tuck - 0.009 * armPhase) + 0.012 * holding
     const lever = (s * p.scale) / p.socket
     const clavicleQ = chestQ.clone().multiply(rot(-lever * protract, 0, lever * shrug))
     const shoulder = new V(s * p.socket, -0.014, p.shoulderSet).applyQuaternion(clavicleQ).add(chest)
-    const amplitude = (1 - 0.65 * tuck) * (p.swing / 0.29) * energy * (1 + s * p.asym + 0.11 * slow(19 + i))
+    const amplitude =
+      (1 - 0.65 * tuck) * (p.swing / 0.29) * upperEnergy * (1 + s * p.asym + 0.11 * slow(19 + i))
     const origin = local(shoulder, s)
     // In a squeeze, guide the elbow back along the ribs. Compensate for
     // chest rotation so the hand stays near the rear of the hip.
@@ -353,10 +398,11 @@ export function pose(w: Walker) {
       tuck,
     )
     const flex =
-      mix(p.flex, (arm - fore) * 0.8 + (p.flex - 0.19) * 0.55, drive) +
+      mix(p.flex, (arm - fore) * 0.8 + (p.flex - 0.19) * 0.55, upperDrive) +
       0.044 * slow(23 + i) +
       0.15 * lift +
-      0.039 * trail
+      0.039 * trail +
+      0.035 * blocked
     const forePitch = mix(
       armPitch - flex,
       -0.122 + 0.055 * armPhase + 0.034 * trail + (0.26 * origin.z) / p.forearm,
@@ -436,7 +482,6 @@ export function pose(w: Walker) {
       pinch,
       slide: g.slide,
       texting,
-      scroll: texting * g.scroll,
     }
   })
   const phone = phonePose(device, limbs[0].wrist, p.scale)

@@ -2,7 +2,7 @@ import * as T from 'three'
 import { chin, crown, mix, smooth, type Person } from './identity'
 import { levelFor } from './lod'
 import { twoLink } from './actions'
-import { pocketSeam } from './phone'
+import { glassZ, pocketSeam } from './phone'
 import { garment, sleeve } from './garment'
 import { accessories, buildNeck } from './head'
 import { portrait, type Atlas } from './portrait'
@@ -160,6 +160,44 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
   }
 }
 
+// Sections in millimetres along the thumb from its interphalangeal joint.
+// Keep the pad tangent to the glass 17 mm past the joint. Blend the skin
+// across the bend so it keeps a continuous silhouette during a flick.
+function makeThumb(s: Skin, palm: T.Vector3, side: number, h: number, skin: T.Color) {
+  const mm = h / 1000
+  const first = 42 * mm
+  const root = palm.clone().add(v(0, -0.02, 0.022))
+  const a = s.joint(root)
+  const b = s.joint(root.clone().add(v(0, -first, 0)))
+  const sections = [
+    [-54, 0.2, 0.2], [-48, 11, 12], [-38, 15, 16], [-28, 14, 15], [-16, 12, 12],
+    [-8, 11, 11], [-3, 12, 12], [1, 12, 12], [5, 10, 10.4], [9, 9.3, 10],
+    [14, 9.8, 10.3], [17, 10, 10.6], [22, 9.9, 10.5], [27, 9.4, 9.6],
+    [31, 7.9, 8.1], [34, 4.6, 5.3], [35, 0.2, 0.2],
+  ]
+  s.surface(16, sections.length - 1, (angle, i) => {
+    const [d, depth, width] = sections[sections.length - 1 - i]
+    const shade = d === 5 || d === -3 ? 0.91 : 1
+    return {
+      x: (sin(angle) * depth + side * 0.5) * mm,
+      y: -first - d * mm,
+      z: cos(angle) * width * mm,
+      c: tint(skin, shade),
+      bind: [a, b, smooth(-11, 10, d)],
+    }
+  })
+  const nail = skin.clone().lerp(new T.Color('#ecc0b4'), 0.47)
+  s.panel(8, 6, (j, i) => {
+    const u = j / 4 - 1
+    const d = mix(16 + 2.5 * u * u, 31 - 1.8 * u * u, i / 6)
+    const [, depth, width] = curve(sections, d)
+    const z = u * (6.7 - 0.85 * (i / 3 - 1) ** 2)
+    const x = depth * Math.sqrt(1 - (z / width) ** 2) - 0.32
+    return { x: -side * x * mm, y: -d * mm, z: -side * z * mm, c: tint(nail, i === 6 ? 1.2 : 1), bind: b }
+  })
+  return { a, b, first, end: v(0, -34 * mm, 0) }
+}
+
 function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) {
   const { socket: shoulder, arm, forearm, scale: k } = p
   const upper = s.joint(v(side * shoulder, p.trunk, 0))
@@ -192,18 +230,14 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
     s.bar(b, v(0, 0, 0), end, 0.0084 * h, tint(skin, 0.95))
     return { base, first, end, a, b }
   })
-  const thumbBase = s.joint(palm.clone().add(v(0, -0.02, 0.022)))
-  const tip = s.joint(palm.clone().add(v(0, -0.058, 0.04)))
-  const thumb = { a: thumbBase, b: tip, first: 0.042 * h, end: v(0, -0.034 * h, 0) }
-  s.bar(thumbBase, v(0, 0, 0), v(0, -thumb.first, 0), 0.013 * h, skin)
-  s.bar(tip, v(0, 0, 0), thumb.end, 0.0105 * h, skin)
+  const thumb = makeThumb(s, palm, side, h, skin)
   return (pose: Pose, i: number) => {
     const { shoulder, clavicleQ, elbow, wrist, upperQ, foreQ, handQ } = pose.limbs[i]
     s.set(clavicle, pose.chest, clavicleQ)
     s.set(upper, shoulder, upperQ)
     s.set(lower, elbow, foreQ)
     s.set(hand, wrist, handQ)
-    const { curl, texting, scroll, pinch, slide } = pose.limbs[i]
+    const { curl, texting, pinch, slide } = pose.limbs[i]
     // Curl around the two long edges of the case. Keep each middle joint
     // above the glass, and respect the finger lengths of this particular hand.
     const digit = (
@@ -236,11 +270,21 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
       s.set(a, start, q1)
       s.set(b, v(0, -first, 0).applyQuaternion(q1).add(start), q2)
     }
+    const phone = pose.phone
+    const hold = texting * (phone?.swipe?.weight ?? 0)
     fingers.forEach((finger, index) => {
       const start = finger.base.clone().applyQuaternion(handQ).add(wrist)
-      const flex = mix(curl * (1.22 - 0.147 * index), 0.19, texting)
-      const q = handQ.clone().multiply(rot(0, (1.5 - index) * 0.038, -side * flex))
-      const hook = 0.18 + 0.67 * curl + 0.55 * texting
+      // Rest the little finger under the case. Let the other three curl
+      // only after the first segment has cleared the far edge.
+      const spread = mix((1.5 - index) * 0.038, -0.075 * index, hold)
+      const flex = mix(mix(curl * (1.22 - 0.147 * index), 0.19, texting), index ? 0.11 : 0.26, hold)
+      const q = handQ.clone().multiply(rot(0, spread, -side * flex))
+      const hook = mix(0.18 + 0.67 * curl + 0.55 * texting, index ? 1.32 : 0.52, hold)
+      if (hold && phone) {
+        const x = index ? 0.048 * k - finger.first * cos(spread) * cos(flex) : -0.013 * k
+        const y = index ? -0.055 * k + (index - 1.5) * 0.018 * h : -0.087 * k
+        start.lerp(v(x, y, 0.024 * k).applyQuaternion(phone.rotation).add(phone.position), hold)
+      }
       digit(finger, start, q, q.clone().multiply(rot(0, 0, -side * hook)), index)
     })
     const root = v(-side * 0.004, -0.022, 0.023)
@@ -251,8 +295,23 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number) 
       .lerp(v(0.036, -0.004, 0.02), texting)
       .normalize()
     const b = v(-side * (0.01 + curl * 0.013), -0.032, 0.004)
-      .lerp(v(-0.003, -0.03, 0.015 + 0.02 * scroll), texting)
+      .lerp(v(-0.003, -0.03, 0.015), texting)
       .normalize()
+    if (hold && phone?.swipe) {
+      const { pad, lift, weight } = phone.swipe
+      // The fleshy centre of the last segment touches the glass. Wrap the
+      // knuckle around the case and solve back to the ball of the thumb.
+      const m = h / k
+      const angle = 0.46 + 17 * (pad + 0.012)
+      const axis = v(cos(angle), sin(angle), 0)
+      const joint = v(-0.045 - 0.55 * lift, pad - 0.017 * m * axis.y, glassZ - 0.0105 * m - lift)
+      const base = v(-0.053, -0.034, joint.z)
+      base.z += Math.sqrt((thumb.first / k) ** 2 - base.distanceToSquared(joint))
+      const local = handQ.clone().invert().multiply(phone.rotation)
+      a.lerp(joint.clone().sub(base).normalize().applyQuaternion(local), weight).normalize()
+      b.lerp(axis.applyQuaternion(local), weight).normalize()
+      root.lerp(base.multiplyScalar(k).applyQuaternion(phone.rotation).add(phone.position), weight)
+    }
     digit(
       thumb,
       root,

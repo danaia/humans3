@@ -1,7 +1,7 @@
 import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
 import { Motion } from './motion'
-import { Attention } from './attention'
+import { Attention, type Passer } from './attention'
 
 const { sin, cos, PI: pi } = Math
 const forward = (yaw: number) => new V(sin(yaw), 0, cos(yaw))
@@ -157,12 +157,20 @@ export class Walker {
   private nextEvent: number
   private settled = 0
   readonly carry = new V()
+  carryYaw = 0
+  private pace = 0
+  momentum = 0
+  get acceleration() {
+    return this.pace - this.momentum
+  }
   private passing: Walker | null = null
   private passSide = 0
   private steppingOut = 0
   private scanAt = 0
   readonly attention: Attention
+  private obstruction = 0
   private closeGoal = 0
+  private shoulderTurn = 0
   get gaze() {
     return this.attention.yaw
   }
@@ -213,6 +221,7 @@ export class Walker {
     this.prev = this.plan(d(-1), off, stride / p.step, -side, -1)
     this.now = this.plan(d(0), off, stride / p.step, side, 0, this.prev)
     this.next = this.plan(d(1), off, stride / p.step, -side, 1, this.now)
+    this.pace = this.momentum = this.next.move
     this.nextEvent = id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
   }
   private plan(d: number, off: number, move: number, side: number, n: number, from?: Step): Step {
@@ -351,6 +360,12 @@ export class Walker {
     const { pos, yaw } = this.center
     const ahead = forward(yaw)
     const lateral = across(yaw)
+    const turnAhead = this.preview(pos, yaw)
+    const speed = this.speed
+    const available =
+      !this.action && !this.peer && speed > 0.48 && this.obstruction < 0.16 && Math.abs(turnAhead) < 0.42
+    let passer: Passer | undefined
+    let social = 0
     let best = 0,
       id = -1,
       interest = 0,
@@ -368,7 +383,11 @@ export class Walker {
       const side = relative.dot(lateral)
       if (aheadBy < -0.75 || Math.abs(side) > 2.75) continue
       // Time and distance of closest approach at current velocities.
-      const v = forward(target.yaw).multiplyScalar(other.speed).addScaledVector(ahead, -this.speed)
+      const direction = forward(target.yaw)
+      const facing = direction.dot(ahead)
+      const inView = direction.dot(relative) < 0
+      const otherSpeed = other.speed
+      const v = direction.multiplyScalar(otherSpeed).addScaledVector(ahead, -speed)
       const eta = clamp(-relative.dot(v) / (v.lengthSq() + 0.001), 0, 1.35)
       const range = relative.length()
       const closing = -relative.dot(v) / Math.max(0.1, range)
@@ -382,13 +401,48 @@ export class Walker {
       // the current fixation until another person clearly needs attention.
       const aheadWeight = smooth(-0.35, 0.35, aheadBy)
       const approaching = smooth(-0.15, 0.74, closing)
-      const crossing = other === this.peer ? 1 : smooth(1.48, 0.66, miss) * (0.22 + 0.78 * approaching)
+      const space = miss - this.clearance - other.clearance
+      const crossing = other === this.peer ? 1 : smooth(0.48, -0.06, space) * (0.22 + 0.78 * approaching)
       const threat = crossing * smooth(3.9, 0.9, range) * aheadWeight
       risk = Math.max(risk, threat)
+      // Both people must be looking roughly toward one another and have
+      // room to pass. Finish an existing glance before choosing another.
+      if (
+        available &&
+        !other.action &&
+        !other.peer &&
+        otherSpeed > 0.45 &&
+        other.obstruction < 0.16 &&
+        facing < -0.35 &&
+        aheadBy > 0 &&
+        inView &&
+        range < 3.35 &&
+        space > 0.21 &&
+        space < 1.67 &&
+        eta < 1.22 &&
+        Math.abs(side) < 2.35
+      ) {
+        const returning = other.attention.greeting === this.id
+        const priority =
+          (this.attention.greeting === other.id ? 6 : 0) +
+          (returning ? 3 : 0) +
+          (3.35 - range) * smooth(0.28, 1.27, aheadBy)
+        if (priority > social) {
+          social = priority
+          passer = {
+            id: other.id,
+            bearing: clamp(Math.atan2(side, aheadBy), -0.86, 0.86),
+            down: Math.atan2(this.p.height - other.p.height, range),
+            ahead: aheadBy,
+            returning,
+          }
+        }
+      }
       const nearby = smooth(3.2, 0.84, range) * aheadWeight
       const involved = other === this.peer || other === this.passing
+      const obstacle = other === this.passing ? 0.29 + 0.32 * this.attention.frustration : 0
       const score =
-        clamp(threat + nearby * (0.24 * this.p.attention + (other === this.passing ? 0.29 : 0))) *
+        clamp(threat + nearby * (0.24 * this.p.attention + obstacle)) *
         (involved ? 1 : 0.53 + 0.21 * this.p.attention)
       const priority = score * (other.id === this.attention.watching ? 1.24 : 1)
       if (priority > best) {
@@ -413,11 +467,11 @@ export class Walker {
       const turn = (other === this.peer ? 1 : urgency) * smooth(1.65, 0.72, range)
       if (turn > Math.abs(this.closeGoal)) this.closeGoal = clamp(side / 0.27, -1, 1) * turn
     }
-    this.attention.notice(this.time, this.preview(pos, yaw), id, interest, bearing, down, risk)
+    this.attention.notice(this.time, turnAhead, id, interest, bearing, down, risk, passer)
   }
 
   private easeApproach(next: Step, nearby: Walker[]) {
-    if (this.action || !next.move) return
+    if (this.action || !next.move) return 0
     // Slow into a narrowing gap while the foot is still in the air.
     const heading = forward(next.yaw)
     let brake = 0
@@ -436,6 +490,7 @@ export class Walker {
     }
     next.velocity.multiplyScalar(1 - brake)
     next.yawRate *= 1 - brake
+    return brake
   }
 
   // Reserve each new step against the other pedestrians' committed motion.
@@ -607,6 +662,7 @@ export class Walker {
     this.now = this.next
     const { now, p } = this
     this.carry.set(0, 0, 0)
+    this.carryYaw = 0
     ++this.count
     const nearby = others.filter((o) => o !== this && o.now.pos.distanceToSquared(now.pos) < 16)
     const course = this.navigate(nearby)
@@ -627,7 +683,8 @@ export class Walker {
     const bend = Math.abs(
       delta(now.yaw - now.steer, route(now.d + p.step, this.radius, this.dir, now.off).yaw),
     )
-    const move = Math.min(1 / (1 + 0.34 * bend), pace, now.move + 0.34 + 0.15 * p.agility)
+    const free = Math.min(1 / (1 + 0.34 * bend), now.move + 0.34 + 0.15 * p.agility)
+    const move = Math.min(free, pace)
     const stride =
       p.step * (1 + 0.043 * drift(this.count * 0.38, p.seed + 4) + now.side * (p.asym * 0.2 + p.favor * 0.62))
     const passing = this.peer || this.passing
@@ -685,8 +742,12 @@ export class Walker {
     for (const [amount, side] of options) {
       if (amount < 0.06 || (move < 0.06 && now.side * this.dir * side < 0)) continue
       const proposed = candidate(amount, clamp(side, -stride * amount, stride * amount))
-      this.easeApproach(proposed, nearby)
+      const brake = this.easeApproach(proposed, nearby)
       if ((settling || proposed.move > 0.04) && this.clear(proposed, nearby)) {
+        // Only a loss imposed by traffic counts. Ignore short strides on
+        // a bend, deliberate stops and the natural ramp back up to speed.
+        const lost = 1 - amount / free
+        this.obstruction = stopping ? 0 : Math.max(0.83 * brake, smooth(0.035, 0.7, lost))
         this.next = proposed
         return
       }
@@ -702,6 +763,7 @@ export class Walker {
         const proposed = this.plan(d, off, 0.18, -now.side, this.count)
         if (this.clear(proposed, nearby)) {
           this.steppingOut = this.count + 6
+          this.obstruction = 1
           this.next = proposed
           return
         }
@@ -710,6 +772,8 @@ export class Walker {
     // If another walker closes the gap, keep the planted shoe fixed.
     // Pass the remaining momentum to the torso for this weight transfer.
     this.carry.copy(now.velocity)
+    this.carryYaw = now.yawRate
+    this.obstruction = stopping ? 0 : 1
     now.velocity.set(0, 0, 0)
     now.yawRate = 0
     this.next = this.plan(now.d, now.off, 0, -now.side, this.count)
@@ -773,23 +837,29 @@ export class Walker {
       const rate = this.armGoal[i] > this.tuck[i] ? 10 : 5
       this.tuck[i] = mix(this.tuck[i], this.armGoal[i], 1 - Math.exp(-dt * rate))
     }
-    this.attention.tick(dt)
-    this.caution = mix(
-      this.caution,
-      this.closeGoal * (1 - 0.88 * Math.min(...this.tuck)),
-      1 - Math.exp(-dt * 6.5),
-    )
+    // Getting squeezed on both sides can be frustrating even when the
+    // next step still fits. Passing one person in a free lane is fine.
+    const squeeze = this.station || this.action ? 0 : Math.min(this.tuck[0], this.tuck[1])
+    this.attention.tick(dt, Math.max(this.obstruction, 0.8 * squeeze))
+    // Ease into a change of side in two stages. Keep arm clearance
+    // responsive even while the rib cage is unwinding.
+    const turn = this.closeGoal * (1 - 0.88 * Math.min(...this.tuck))
+    this.shoulderTurn = mix(this.shoulderTurn, turn, 1 - Math.exp(-dt * 14))
+    const follow = (this.shoulderTurn - this.caution) * (1 - Math.exp(-dt * 11))
+    this.caution += clamp(follow, -3.1 * dt, 3.1 * dt)
     // A newly noticed passer changes the target immediately. The upper
     // arm follows the shoulder with a short lag, avoiding a wrist jerk.
     for (let i = 0; i < 2; i++) {
       const target = Math.max(this.tuck[i], i ? this.caution : -this.caution)
       this.armTuck[i] = mix(this.armTuck[i], target, 1 - Math.exp(-dt * 17))
     }
-    this.settled = mix(
-      this.settled,
-      this.speed < 0.15 ? 1 : 0,
-      1 - Math.exp(-dt * (2.7 + 2 * this.p.agility)),
-    )
+    // The trunk and arms carry speed through a change of stride. Use
+    // two time scales so braking and restarting also have a direction.
+    const speed = this.speed
+    const pace = clamp((60 * speed) / (this.p.step * this.p.cadence))
+    this.pace = mix(this.pace, pace, 1 - Math.exp(-dt * 10))
+    this.momentum = mix(this.momentum, this.pace, 1 - Math.exp(-dt * (3.65 + 1.6 * this.p.agility)))
+    this.settled = mix(this.settled, speed < 0.15 ? 1 : 0, 1 - Math.exp(-dt * (2.7 + 2 * this.p.agility)))
     this.updateHands(dt * (1.36 + 0.39 * this.p.agility))
     if (this.station) return
     if (this.automatic && !this.action && !this.peer && this.time >= this.nextEvent) {

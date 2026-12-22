@@ -14,8 +14,117 @@ export function pocketSeam(p: Person, side: number) {
   ]
 }
 
+// The artwork uses five pixels per millimetre. Only the thread's UV offset
+// changes during playback. All readers share its pixel data and mipmaps.
+export const glassZ = -0.0062
+const px = 1 / 5000
+const top = 102, bottom = 78, height = 740, windowHeight = height - top - bottom
+
+function paint(height: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 360
+  canvas.height = height
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#111621'
+  ctx.fillRect(0, 0, 360, height)
+  ctx.textBaseline = 'middle'
+  draw(ctx)
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  return map
+}
+
+function box(ctx: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, h: number, r: number) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, r)
+  ctx.fill()
+}
+
+let thread: T.CanvasTexture | undefined
+function messages() {
+  if (!thread) {
+    const lines = [
+      'Coffee before work?', 'Yes! Where?', 'Meet me by the park', 'The usual place?',
+      'Yep, by the fountain', 'I can grab the coffees', 'Oat latte please', 'You got it',
+      'Just got off the train', 'Which stop?', 'Union Square', 'Almost there then',
+      'Want a bagel too?', 'Sesame if they have it!', 'They do', 'Perfect, thanks',
+      'Where are you?', 'On the corner of 17th', 'I see you!', 'Saving you a seat',
+    ]
+    thread = paint(lines.length * 62, (ctx) => {
+      ctx.font = '20px sans-serif'
+      lines.forEach((line, i) => {
+        const width = Math.ceil(ctx.measureText(line).width) + 36
+        const x = i % 2 ? 346 - width : 14
+        const y = i * 62 + 6
+        box(ctx, i % 2 ? '#146fef' : '#303947', x, y, width, 50, 22)
+        ctx.fillStyle = '#fff'
+        ctx.fillText(line, x + 18, y + 26)
+      })
+    })
+    thread.wrapT = T.RepeatWrapping
+    thread.repeat.y = windowHeight / thread.image.height
+  }
+  return thread.clone()
+}
+
+function bars(seed: number) {
+  return paint(top + bottom, (ctx) => {
+    const name = ['Alex', 'Maya', 'Jess', 'Sam', 'Theo'][seed % 5]
+    ctx.fillStyle = 'white'
+    ctx.font = 'bold 15px sans-serif'
+    ctx.fillText('9:41', 25, 21)
+    for (let i = 0; i < 4; i++) ctx.fillRect(280 + i * 5, 26 - i * 3, 3, -4)
+    box(ctx, '#fff', 308, 15, 23, 11, 3)
+    box(ctx, '#080a10', 133, 9, 94, 23, 12)
+    box(ctx, '#546ec4', 51, 46, 42, 42, 21)
+    ctx.fillStyle = 'white'
+    ctx.font = 'bold 20px sans-serif'
+    ctx.fillText(name[0], 65, 68)
+    ctx.fillText(name, 106, 68)
+    ctx.fillStyle = '#69afff'
+    ctx.font = '36px sans-serif'
+    ctx.fillText('‹', 19, 64)
+    ctx.fillText('+', 16, top + 30)
+    ctx.font = 'bold 22px sans-serif'
+    ctx.fillText('•••', 309, 67)
+    box(ctx, '#263041', 51, top + 9, 294, 43, 22)
+    ctx.fillStyle = '#aeb7c6'
+    ctx.font = '19px sans-serif'
+    ctx.fillText('Message', 68, top + 32)
+    box(ctx, 'white', 118, top + bottom - 12, 124, 5, 3)
+  })
+}
+
+function screen(seed: number) {
+  const frame = new T.PlaneGeometry(360 * px, height * px, 1, 3)
+  // Two strips sharing one material, with an opening for the messages.
+  frame.setIndex([0, 2, 1, 2, 3, 1, 4, 6, 5, 6, 7, 5])
+  for (let i = 2; i < 6; i++) {
+    frame.attributes.position.setY(i, (i < 4 ? height / 2 - top : bottom - height / 2) * px)
+    frame.attributes.uv.setY(i, bottom / (top + bottom))
+  }
+  const panel = (geometry: T.PlaneGeometry, map: T.CanvasTexture) => {
+    const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({ map, toneMapped: false }))
+    mesh.rotation.y = Math.PI
+    mesh.position.z = glassZ
+    return mesh
+  }
+  const fixed = panel(frame, bars(seed))
+  const map = messages()
+  const feed = panel(new T.PlaneGeometry(360 * px, windowHeight * px), map)
+  feed.position.y = (bottom - top) * px / 2
+  return {
+    fixed, feed,
+    scroll(offset: number) {
+      // Three flips canvas Y. A positive drag moves the content up the phone.
+      map.offset.y = 1 - map.repeat.y - (offset / (px * map.image.height)) % 1
+    },
+  }
+}
+
 // The screen faces the reader (-Z). Build it only when a phone first appears.
-export function handset() {
+export function handset(seed: number) {
   const shell = new T.Mesh(
     new RoundedBoxGeometry(0.079, phoneHeight, 0.012, 3, 0.006),
     new T.MeshStandardMaterial({ color: 0x242936, roughness: 0.42 }),
@@ -25,44 +134,22 @@ export function handset() {
     new T.MeshStandardMaterial({ color: 0x0c0e13 }),
   )
   camera.position.set(0.022, 0.053, 0.007)
-  const screen = document.createElement('canvas')
-  screen.width = 128
-  screen.height = 256
-  const ctx = screen.getContext('2d')!
-  ctx.fillStyle = '#162336'
-  ctx.fillRect(0, 0, 128, 256)
-  ctx.fillStyle = '#a8b9cc'
-  ctx.fillRect(9, 9, 23, 3)
-  ctx.fillRect(104, 9, 15, 3)
-  for (let i = 0; i < 6; i++) {
-    const x = i % 2 ? 35 : 7,
-      y = 24 + 34 * i
-    ctx.fillStyle = i % 2 ? '#388ce6' : '#41556e'
-    ctx.beginPath()
-    ctx.roundRect(x, y, 86, 27, 8)
-    ctx.fill()
-    ctx.fillStyle = '#d2e9f9'
-    ctx.fillRect(x + 7, y + 7, 66, 3)
-    ctx.fillRect(x + 7, y + 14, 38 + i * 4, 3)
-  }
-  ctx.fillRect(44, 246, 40, 3)
-  const texture = new T.CanvasTexture(screen)
-  texture.colorSpace = T.SRGBColorSpace
-  const display = new T.Mesh(new T.PlaneGeometry(0.072, 0.148), new T.MeshBasicMaterial({ map: texture }))
-  display.rotation.y = Math.PI
-  display.position.z = -0.0062
-  shell.add(camera, display)
+  const display = screen(seed)
+  const parts = [shell, camera, display.fixed, display.feed]
+  shell.add(camera, display.fixed, display.feed)
   const plane = new T.Plane()
   const clips = [plane]
   return {
     mesh: shell,
-    setPocket(clip: T.Plane | null) {
+    update(clip: T.Plane | null, offset: number) {
+      display.scroll(offset)
       if (clip) plane.copy(clip)
-      for (const part of [shell, camera, display]) part.material.clippingPlanes = clip ? clips : null
+      for (const part of parts) part.material.clippingPlanes = clip ? clips : null
     },
     dispose() {
-      texture.dispose()
-      for (const item of [shell, camera, display]) {
+      display.fixed.material.map?.dispose()
+      display.feed.material.map?.dispose()
+      for (const item of parts) {
         item.material.dispose()
         item.geometry.dispose()
       }

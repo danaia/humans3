@@ -251,6 +251,10 @@ nav i {
   height: 1.2em;
   width: 1.2em;
 }
+#views {
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
+}
 #rates {
   left: 50%;
   right: auto;

@@ -1,6 +1,6 @@
 import { Vector3 as V, Quaternion as Q, Plane } from 'three'
 import type { Walker } from './crowd'
-import { clamp, mix, smooth, drift } from './identity'
+import { clamp, mix, smooth, noise } from './identity'
 import { phoneHeight, pocketSeam } from './phone'
 import pickup from './pickup.json'
 import phone from './phone.json'
@@ -19,6 +19,45 @@ function takeAt(track: number[][], u: number) {
   return b.map(
     (v, j) => mix(v, c[j], smooth(0, 1, f)) + f * (1 - f) * ((1 - f) * (c[j] - a[j]) - f * (d[j] - v)) * 0.5,
   )
+}
+
+// Sample in phone-local metres. A reader can look away between runs of
+// swipes, so use the same clock as the head and hold the last scroll stop.
+function swipeAt(w: Walker, u: number, clock: number) {
+  const { seed, patience, phase } = w.p
+  const cycle = (clock * 0.69) / (2 * Math.PI)
+  const run = Math.floor(cycle)
+  const seconds = w.station ? (0.68 * 2 * Math.PI) / (0.69 * (0.61 + 0.3 * phase)) : 0.4 * w.duration
+  const progress = w.station ? clamp((cycle - run - 0.16) / 0.68) : clamp((u - 0.3) / 0.4)
+  const count = w.station ? Math.round(seconds / (1.35 + 0.7 * patience)) : seconds > 2.15 ? 2 : 1
+  const slot = Math.min(count - 1, Math.floor(progress * count))
+  const i = (w.station ? run * count : w.count) + slot
+  const span = seconds / count
+  const delay = 0.18 + (span - 1.02) * (0.46 + 0.39 * noise(i, seed + 325))
+  const t = progress * seconds - slot * span - delay
+  const duration = 0.23 + 0.036 * noise(i, seed + 326)
+
+  // Unequal gaps between messages, with an occasional shorter swipe back.
+  // The end of a stroke is exactly the start of the next, even across runs.
+  const stop = (n: number) =>
+    0.053 * (n - 1.55 * Math.floor((n + (seed % 7)) / 7)) + 0.009 * noise(n, seed + 327)
+  const start = stop(i)
+  const travel = (stop(i + 1) - start) / 2
+  const drag = clamp(t / duration)
+  const release = t - duration
+  const stroke = travel * drag * drag * (1.5 - 0.5 * drag)
+  // Match the finger's release speed (1.5 * travel / duration), then coast to rest.
+  const glide = travel * (1 - (1 - clamp(release / (2 * duration))) ** 3)
+  const reach = smooth(-0.17, -0.025, t) * smooth(0.38, 0.085, release)
+  const follow = 0.15 * travel * (1 - (1 - clamp(release / (0.3 * duration))) ** 3)
+  const pad = mix(-0.019, -0.012 - 0.5 * travel + stroke + follow, reach)
+  const lift = 0.006 * (1 - smooth(-0.085, 0, t) * smooth(0.09, 0, release))
+  return {
+    offset: start + stroke + glide,
+    pad,
+    lift,
+    weight: w.station ? 1 : smooth(0.24, 0.3, Math.min(u, 1 - u)),
+  }
 }
 
 export function gesture(w: Walker) {
@@ -43,8 +82,7 @@ export function gesture(w: Walker) {
   const frame = idle ? 0.5 + 0.205 * Math.sin(clock) : u
   const check = reading ? takeAt(phone, frame) : null
   const raised = check ? smooth(0.11, 0.29, frame) * smooth(0.93, 0.73, frame) : 0
-  const scroll =
-    raised * smooth(-0.32, 0.24, drift(1.43 * w.time, w.p.seed + 325)) * Math.sin(8.4 * w.time + w.p.seed)
+  const swipe = check ? swipeAt(w, u, clock) : null
   const lookUp = idle ? smooth(0.63, 0.94, Math.cos(clock * 0.69)) : 0
   return {
     u,
@@ -59,7 +97,7 @@ export function gesture(w: Walker) {
     check,
     reading,
     raised,
-    scroll,
+    swipe,
     lookUp,
   }
 }
@@ -207,10 +245,11 @@ function checkTarget(w: Walker, g: Gesture, facing: Q, pelvis: V, pelvisQ: Q) {
     .multiplyScalar(k)
     .applyQuaternion(facing)
     .add(pelvis)
+  const swipe = g.swipe!
   const rotation = facing
     .clone()
     .multiply(turn(1, 0, 0, 0.75 + (1 - g.raised) * 0.77))
-    .multiply(turn(0, 0, 1, 0.095 + 0.034 * g.scroll))
+    .multiply(turn(0, 0, 1, 0.095 + 0.8 * (swipe.pad + 0.019) * swipe.weight))
   const offset = new V(0.072, 0.055, -0.027).multiplyScalar(k)
   const edge = w.station ? 0.5 : Math.min(g.u, 1 - g.u)
   const align = smooth(0.3, 0.165, edge)
@@ -227,7 +266,7 @@ function checkTarget(w: Walker, g: Gesture, facing: Q, pelvis: V, pelvisQ: Q) {
     .clone()
     .multiply(turn(0, 0, 1, -1.04 * align))
     .multiply(gripQ)
-  return { wrist, weight: g.reading, palm, rotation, offset, visible: depth < 1, ground: null, clip }
+  return { wrist, weight: g.reading, palm, rotation, offset, visible: depth < 1, ground: null, clip, swipe }
 }
 
 // Drive the wrist toward the phone at contact, then let the solved hand
@@ -271,6 +310,7 @@ export function phoneTarget(w: Walker, g: Gesture, pos: V, facing: Q, pelvis: V,
     visible: depth < 1,
     ground,
     clip,
+    swipe: null,
   }
 }
 
@@ -278,5 +318,5 @@ export function phonePose(device: ReturnType<typeof phoneTarget>, wrist: V, scal
   if (!device?.visible) return null
   const { ground, offset, rotation, clip } = device
   const position = ground ?? offset.applyQuaternion(rotation).add(wrist)
-  return { position, rotation, scale, clip }
+  return { position, rotation, scale, clip, swipe: device.swipe }
 }

@@ -188,7 +188,7 @@ async function start() {
     return w.station ? (w.station.seated ? 3.87 : 4.21) : 4.68
   }
   function view(name: string, id = -1) {
-    if (name === 'Portrait' && id !== follow) snap = true
+    if ((name === 'Portrait' && id !== follow) || name === 'Phone view' || mode === 'Phone view') snap = true
     follow = id
     mode = name
     if (follow === -1) {
@@ -196,6 +196,10 @@ async function start() {
       const portrait = camera.aspect < 1
       angle = name === 'Overhead' ? (portrait ? pi / 2 : 0) : portrait ? 0.23 : 0.36
       distance = name === 'Overhead' ? (portrait ? 29 : Math.max(15, 25 / camera.aspect)) : 8.7
+    } else if (name === 'Phone view') {
+      pitch = 0.78
+      angle = pi + 0.58
+      distance = 0.48
     } else if (name === 'Portrait') {
       pitch = 0.04
       angle = 0.26
@@ -215,10 +219,16 @@ async function start() {
   }
   function select(id: number) {
     const index = (id + walkers.length) % walkers.length
-    const name = follow < 0 || mode === 'Sidewalk' ? 'Follow' : mode
+    const name = follow < 0 || mode === 'Sidewalk' || mode === 'Phone view' ? 'Follow' : mode
     view(walkers[index].station && name === 'Follow' ? 'Sidewalk' : name, index)
   }
   function changePerson(delta: number) {
+    if (mode === 'Phone view') {
+      const readers = walkers.filter((w) => w.station)
+      const i = readers.indexOf(walkers[follow])
+      view(mode, readers[(i + delta + readers.length) % readers.length].id)
+      return
+    }
     select(follow < 0 ? (delta > 0 ? 0 : walkers.length - 1) : follow + delta)
   }
   function positionCamera(dt: number) {
@@ -249,14 +259,19 @@ async function start() {
     // Raise the target from the start of a zoom so the crown stays in
     // frame while the camera moves from full-body to facial detail.
     const close = w ? smooth(fullBodyDistance(w), 1.16, distance) : 0
-    if (close) {
+    const phone = mode === 'Phone view' ? actors[follow].phone : null
+    if (phone) {
+      goal.copy(phone.position)
+      goal.y -= 0.014 * phone.scale
+    } else if (close) {
       goal.lerp(actors[follow].head, close)
       goal.y -= close * Math.min(0.05, distance * 0.045) * w.p.scale
     }
     look.lerp(goal, factor + close * (1 - factor))
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
-    const d = distance * (w ? w.p.height / 1.75 : 1) * (innerHeight < 550 ? 1.18 : 1)
+    const fit = phone ? Math.max(1, 0.57 / camera.aspect) : 1
+    const d = distance * fit * (w ? w.p.height / 1.75 : 1) * (innerHeight < 550 ? 1.18 : 1)
     const r = d * Math.cos(pitch)
     const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
     dest.add(look)
@@ -351,10 +366,12 @@ async function start() {
   menu(
     'camera',
     'views',
-    ['Street view', 'Overhead', 'Sidewalk', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
+    ['Street view', 'Overhead', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
     () => mode,
     (name) => {
-      if (name === 'Sidewalk') {
+      if (name === 'Phone view') {
+        view(name, walkers[follow]?.station ? follow : walkers.findIndex((w) => w.station))
+      } else if (name === 'Sidewalk') {
         const index = walkers.findIndex((w) => w.station)
         view(name, walkers[follow]?.station && walkers[follow + 1] ? follow + 1 : index)
       } else
@@ -492,7 +509,8 @@ async function start() {
     return a.distanceTo(b)
   }
   function zoom(f: number) {
-    distance = clamp(distance * f, follow < 0 ? 3.5 : 0.61, mode === 'Overhead' ? 34 : 12)
+    const min = follow < 0 ? 3.5 : mode === 'Phone view' ? 0.28 : 0.61
+    distance = clamp(distance * f, min, mode === 'Overhead' ? 34 : 12)
     dirty = true
   }
   canvas.onwheel = (e) => {

@@ -232,7 +232,7 @@ async function bake() {
   }
   // Group the paired actions used in Humans 2's faceRig into independent
   // regions. Sample the same vertices as the fitted skin, never the eyeballs.
-  function muscle(pairs, center = {}) {
+  function muscle(pairs, center = {}, refine) {
     const actions = { ...center }
     for (const [key, value] of Object.entries(pairs)) Object.assign(actions, both(key, value))
     for (const key of Object.keys(actions)) if (!b.arrays[key]) throw Error('Unknown action ' + key)
@@ -242,19 +242,33 @@ async function bake() {
     // Template units are cm. Store signed offsets in tenths of a millimeter.
     const packed = new Int8Array(ids.length * 3)
     for (let k = 0; k < skinCount; k++) {
+      const i = 3 * ids[k]
+      if (refine && template[i + 2] > 0) refine(movement, i, template[i], template[i + 1], template[i + 2])
       for (let axis = 0; axis < 3; axis++) {
-        const value = Math.round(100 * movement[3 * ids[k] + axis])
+        const value = Math.round(100 * movement[i + axis])
         if (Math.abs(value) > 127) throw Error('Expression outside packed range ' + value)
         packed[3 * k + axis] = value
       }
     }
     return packed
   }
+  // The studio frown compresses the whole lip and lowers the entire
+  // eyebrow. Localize the extra pull at the corners and the inner brows.
+  // Coordinates are in cm on the common neutral surface.
+  const falloff = (x, y, z) => Math.exp(-(x * x + y * y + z * z))
+  function corners(delta, i, x, y, z) {
+    delta[i + 1] -= 0.4 * falloff((Math.abs(x) - 2.62) / 1.28, (y + 3.31) / 1.56, (z - 10.4) / 2)
+  }
+  function furrow(delta, i, x, y, z) {
+    const inner = falloff((Math.abs(x) - 1.62) / 1.5, (y - 5.34) / 1.05, (z - 10.55) / 2)
+    delta[i] -= 0.1 * Math.tanh(x) * inner
+    delta[i + 1] -= 0.38 * inner
+  }
   const muscles = [
     muscle({ mouthSmile: 0.95, cheekSquint: 0.44, mouthDimple: 0.23, eyeSquint: 0.16 }),
-    muscle({ mouthPress: 0.8, mouthFrown: 0.52 }, { mouthRollLower: 0.12 }),
+    muscle({ mouthPress: 0.56, mouthFrown: 0.94 }, { mouthRollLower: 0.09 }, corners),
     muscle({ browInnerUp: 0.64, browOuterUp: 0.86, eyeWide: 0.32 }),
-    muscle({ browDown: 0.85, eyeSquint: 0.56, cheekSquint: 0.12 }),
+    muscle({ browDown: 0.85, eyeSquint: 0.56, cheekSquint: 0.12 }, {}, furrow),
     muscle({}, { jawOpen: 0.32, mouthClose: 0.18, mouthFunnel: 0.16 }),
   ]
   function encode(fields) {
