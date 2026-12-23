@@ -176,6 +176,13 @@ export class Walker {
   }
   private passing: Walker | null = null
   private passSide = 0
+  private considered: Walker | null = null
+  private blockedAt = -Infinity
+  private encounters = 0
+  private burstAt = -Infinity
+  private peakBoost = 0
+  passBoost = 0
+  effort = 0
   private steppingOut = 0
   private scanAt = 0
   readonly attention: Attention
@@ -352,7 +359,10 @@ export class Walker {
     out.addScaledVector(next.velocity, coast)
     if (!this.action) {
       const cruise = this.companion ? 1.1 : p.step * p.cadence / 60
-      out[this.axis] += this.dir * cruise * (t - coast)
+      // The tangent already includes this step's pace. Estimate the
+      // remaining burst at the midpoint of the uncommitted interval.
+      const extra = this.passBoost ? this.boostAt(this.count - this.burstAt + 1 + t * p.cadence / 120) : 0
+      out[this.axis] += this.dir * cruise * (1 + extra) * (t - coast)
     }
   }
   get center() {
@@ -438,6 +448,8 @@ export class Walker {
       step.print.add(translation)
     }
     this.trips++
+    this.considered = null
+    this.blockedAt = this.burstAt = -Infinity
     this.forecast.reset()
     this.passing = null
     this.endPass()
@@ -799,6 +811,45 @@ export class Walker {
     return { target: clamp(target, low, high), pace, low, high, yielding }
   }
 
+  // Build over two footfalls, then take three to settle back to the
+  // walker's preferred rhythm. Use the same envelope for the shared forecast.
+  private boostAt(step: number) {
+    if (step >= 5) return 0
+    const ease = smooth(0, 2, step) * smooth(5, 2.25, step)
+    return Math.min(this.peakBoost * ease, Math.max(0, 154 / this.p.cadence - 1))
+  }
+
+  private passingPace(move: number, yielding: boolean) {
+    const { p, passing } = this
+    if (this.considered !== passing) this.considered = null
+    if (this.action || this.dialogue || this.peer) {
+      this.blockedAt = this.burstAt = -Infinity
+      return 0
+    }
+    if (this.obstruction > .14 && this.now.move < .8) this.blockedAt = this.count
+    if (yielding || move < .55 || this.forecast.pace < .85) {
+      this.burstAt = -Infinity
+      return 0
+    }
+
+    // Give a blocked walker a couple of steps to get out of the queue.
+    // Decide once, only after they've started opening a passing lane.
+    const recentlyBlocked = this.count - this.blockedAt <= 2
+    if (passing && !this.considered && recentlyBlocked && this.count - this.burstAt > 8) {
+      const width = this.passSide * (this.now.off - passing.next.off)
+      const opening = width >= this.clearance + passing.clearance && move >= Math.max(.6, this.now.move - .06)
+      if (!opening || this.gap(passing) < -.55) return 0
+      this.considered = passing
+      const event = this.encounters++
+      const chance = .24 + .42 * (1 - p.patience) + .18 * p.agility
+      if (.5 + .5 * noise(event, p.seed + 900) < chance) {
+        this.burstAt = this.count
+        this.peakBoost = .2 + .055 * p.agility + .05 * noise(event, p.seed + 901)
+      }
+    }
+    return this.boostAt(this.count - this.burstAt + .5)
+  }
+
   private advance(others: Walker[]) {
     this.prev = this.now
     this.now = this.next
@@ -880,17 +931,33 @@ export class Walker {
       }
     }
     options.push([move * 0.16, 0])
-    for (const [amount, side] of options) {
+    // Shorten only the upcoming step. Keep normal foot reach and
+    // check the reservation at the faster arrival time. A new
+    // obstruction cancels the burst before trying the ordinary options.
+    const boost = this.passingPace(move, course.yielding)
+    if (boost > 0) options.unshift([move, lateral, boost])
+    this.passBoost = 0
+    const duration = now.duration
+    for (const [amount, side, extra = 0] of options) {
       if (amount < 0.06 || (move < 0.06 && now.side * this.lateralSign * side > 0)) continue
+      now.duration = duration / (1 + extra)
       const proposed = candidate(amount, clamp(side, -stride * amount, stride * amount))
       const brake = this.easeApproach(proposed, nearby)
-      if ((settling || proposed.move > 0.04) && this.clear(proposed, nearby)) {
+      const blocked = extra > 0 && (brake > .18 || proposed.move < .45)
+      if (!blocked && (settling || proposed.move > 0.04) && this.clear(proposed, nearby)) {
+        this.passBoost = extra
+        // Preserve the fractional tick carried over from the last contact.
+        this.phase *= 1 + extra
         // Only a loss imposed by traffic counts. Ignore short strides on
         // a voluntary stop or the natural ramp back up to speed.
         const lost = 1 - amount / free
         this.obstruction = stopping ? 0 : Math.max(0.83 * brake, smooth(0.035, 0.7, lost))
         this.next = proposed
         return
+      }
+      if (extra) {
+        now.duration = duration
+        this.burstAt = -Infinity
       }
     }
     // When a sudden stop has boxed us against one edge, plant diagonally
@@ -1029,7 +1096,8 @@ export class Walker {
     // The trunk and arms carry speed through a change of stride. Use
     // two time scales so braking and restarting also have a direction.
     const speed = this.speed
-    const pace = clamp((60 * speed) / (this.p.step * this.p.cadence))
+    const pace = clamp((60 * speed) / (this.p.step * this.p.cadence), 0, 1 + this.passBoost)
+    this.effort = mix(this.effort, this.passBoost, 1 - Math.exp(-dt * 6))
     this.pace = mix(this.pace, pace, 1 - Math.exp(-dt * 10))
     this.momentum = mix(this.momentum, this.pace, 1 - Math.exp(-dt * (3.65 + 1.6 * this.p.agility)))
     this.settled = mix(this.settled, speed < 0.15 ? 1 : 0, 1 - Math.exp(-dt * (2.7 + 2 * this.p.agility)))

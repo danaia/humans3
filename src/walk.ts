@@ -105,7 +105,7 @@ export function pose(w: Walker) {
   const transfer = smooth(0, 1, u)
   const drive = mix((now.move + prev.move) * 0.5, (now.move + next.move) * 0.5, transfer)
   const reach = clamp(p.step / (0.8 * p.legs), 0.58, 1.12)
-  const tempo = clamp(p.cadence / 110, 0.76, 1.26)
+  const tempo = clamp(p.cadence / 110, 0.76, 1.26) + w.effort
   const energy = drive * reach * (0.61 + 0.39 * tempo)
   const upperDrive = mix(drive, w.momentum, 0.46)
   const upperEnergy = upperDrive * reach * (0.61 + 0.39 * tempo)
@@ -224,7 +224,8 @@ export function pose(w: Walker) {
     0.033 * (tempo - 1) * drive +
     0.021 * slow(12, 0.4) +
     motion.lean * upperDrive +
-    0.024 * w.acceleration -
+    0.024 * w.acceleration +
+    0.105 * w.effort * drive -
     0.006 * breath -
     0.016 * blocked +
     0.035 * brake

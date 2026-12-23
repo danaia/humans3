@@ -5,8 +5,8 @@ import { forecastTraffic } from '../src/traffic.ts'
 import { pose } from '../src/walk.ts'
 
 const dt = 1 / 120
-function encounter(route) {
-  const a = new Walker(identity(1001, 1, 2), 0, 0, 0, ['x', 1, -2.25, 0])
+function encounter(route, seed = 1001) {
+  const a = new Walker(identity(seed, 1, 2), 0, 0, 0, ['x', 1, -2.25, 0])
   const b = new Walker(identity(1002, 2, 2), 1, 0, 0, route)
   a.automatic = b.automatic = false
   return [a, b]
@@ -81,3 +81,52 @@ forecastTraffic(queue, 0)
 assert.equal(queue[0].forecast.focus, queue[1].id)
 assert(queue[0].forecast.pace < 1 && queue[1].forecast.pace === 1)
 console.log({ crossing: closest, oncoming: separation, initialETA: initial[0][2] })
+
+// A held-up walker can choose to quicken their steps as a lane opens.
+// Keep the actual prints fixed and return to the unmodified gait controls.
+function overtake(seed, interrupt = false) {
+  const group = encounter(['x', 1, .38, 0], seed)
+  const [walker, obstacle] = group
+  obstacle.request('pickup')
+  const { cadence, step } = walker.p
+  const profile = []
+  let previous = pose(walker)
+  let lowest = Infinity, start = Infinity
+  for (let i = 0; i < 8 / dt; i++) {
+    const count = walker.count
+    for (const w of group) w.tick(dt, group)
+    const frame = pose(walker)
+    assert(frame.pos.distanceTo(obstacle.center.pos) > walker.clearance + obstacle.clearance)
+    for (const [j, { foot }] of frame.limbs.entries()) {
+      const old = previous.limbs[j].foot
+      if (old.planted && foot.planted && foot.pivot === old.pivot)
+        assert(foot.contact.distanceTo(old.contact) < .001)
+    }
+    previous = frame
+    if (count === walker.count) continue
+    lowest = Math.min(lowest, walker.speed)
+    assert.equal(obstacle.passBoost, 0)
+    if (walker.passBoost > 0) {
+      if (!profile.length) {
+        assert(lowest < .8 && walker.avoiding === obstacle)
+        start = walker.time
+      }
+      profile.push(walker.passBoost)
+      if (interrupt && profile.length === 2) walker.request('look')
+    }
+  }
+  assert.equal(walker.p.cadence, cadence)
+  assert.equal(walker.p.step, step)
+  assert.equal(walker.passBoost, 0)
+  assert(walker.effort < .001)
+  return { profile, start, lowest }
+}
+const quick = overtake(1001)
+assert.deepEqual(overtake(1001), quick)
+const gain = quick.profile
+assert.equal(gain.length, 5)
+assert(gain[0] < gain[1] && gain[1] < gain[2] && gain[2] > gain[3] && gain[3] > gain[4])
+assert(gain[0] < .05 && gain[4] < .05 && gain[2] > .15 && gain[2] < .31)
+assert.equal(overtake(1001, true).profile.length, 2, 'Stopping must cancel a burst')
+const steady = overtake(1005)
+assert(steady.lowest < .8 && steady.profile.length === 0, 'Some walkers should keep their usual cadence')

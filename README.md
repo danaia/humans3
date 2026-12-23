@@ -108,6 +108,8 @@ Each nearby pair shares one closest-approach calculation across the eight time i
 
 The eyes pick up a likely conflict before the shoulders turn. The torso shifts away, the nearer shoulder draws back and the neck compensates to keep the gaze steady. When both sides are crowded, both elbows tuck in without adding the two leans together. Motion blends on the simulation clock between forecasts.
 
+After a hold-up, some walkers briefly quicken their steps as space opens beside the person ahead. Patience and agility influence a seeded choice made once per encounter. Cadence rises over two footfalls and eases back over three, with a small forward lean. The shared forecast includes that change. A new conflict or deliberate stop can cut the burst short. The gait controls retain their original settings.
+
 Predictions guide future steps. Each footfall still checks body clearance through the entire step and checks shoes against committed footprints. A walker can still stop when there is no safe gap. A step already in progress keeps its planted foot.
 
 ## Faces and hair
