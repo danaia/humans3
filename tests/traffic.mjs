@@ -56,15 +56,41 @@ assert(a.center.pos.x > 1 && b.center.pos.z > 1)
 const opposing = encounter(['x', -1, 2.3, .31])
 forecastTraffic(opposing, 0)
 assert(opposing[0].forecast.offset < 0 && opposing[1].forecast.offset > 0)
-let separation = Infinity
+let separation = Infinity, peakBoost = 0
 for (let i = 0; i < 4 / dt; i++) {
   for (const w of opposing) w.tick(dt, opposing)
+  peakBoost = Math.max(peakBoost, ...opposing.map(w => w.passBoost))
   const [one, two] = opposing.map(pose)
   separation = Math.min(separation, one.pos.distanceTo(two.pos))
   assert(one.head.distanceTo(two.head) > .5)
   assert(opposing.every(w => w.speed > .15))
 }
 assert(separation > .8)
+assert(peakBoost > .1 && opposing.every(w => w.passBoost === 0), 'Quicken briefly through the open pass')
+
+// Two people meet and pause facing each other. A third person should
+// start a wide arc before reaching the pair and pass outside both of them.
+const group = [
+  new Walker(identity(1001, 1, 2), 0, 0, 0, ['x', 1, -3.6, 0]),
+  new Walker(identity(1002, 2, 2), 1, 0, 0, ['z', 1, -1.45, 0]),
+  new Walker(identity(1003, 3, 2), 2, 0, 0, ['z', -1, 1.45, 0]),
+]
+for (const w of group) w.automatic = false
+const [passer, left, right] = group
+left.request('look')
+right.request('look')
+let early = false, outside = false
+for (let i = 0; i < 6 / dt; i++) {
+  for (const w of group) w.tick(dt, group)
+  const { x, z } = passer.center.pos
+  if (x < -2 && passer.status === 'Moving around crowd') early = true
+  if (Math.abs(x) < .2 && Math.abs(z) > 1.3) outside = true
+  assert(passer.speed > .15)
+  for (const other of [left, right])
+    assert(passer.center.pos.distanceTo(other.center.pos) > passer.clearance + other.clearance)
+}
+assert(early && outside && passer.center.pos.x > 1, 'Anticipate the closing gap and go around the pair')
+
 for (const route of [['x', 1, -2.3, 1.5], ['x', -1, -3.1, 0]]) {
   const free = encounter(route)
   forecastTraffic(free, 0)
