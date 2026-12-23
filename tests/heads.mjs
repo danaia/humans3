@@ -123,6 +123,22 @@ for (const style of Object.keys(cuts)) {
   assert.equal(retired, old !== g)
   assert.ok(g.attributes.position.array.every(Number.isFinite))
   assert(g.index.array.every(i => i < g.attributes.position.count))
+  const { profile, across, tangent } = g.attributes
+  const axis = new Vector3(), direction = new Vector3()
+  const shapes = new Set()
+  for (let k = 0; k < profile.count; k += 2) {
+    axis.fromBufferAttribute(across, k)
+    direction.fromBufferAttribute(tangent, k)
+    assert(Math.abs(axis.length() - 1) < .01)
+    assert(Math.abs(axis.dot(direction)) < .01)
+    assert.equal(profile.getX(k), profile.getX(k + 1))
+    if (k % (profile.count / data.roots) === 0) {
+      shapes.add(profile.getX(k))
+      assert(Math.abs(profile.getZ(k) - .5) < .003)
+      assert(Math.abs(profile.getW(k) - .5) < .003)
+    }
+  }
+  assert(shapes.size > 8, 'Expected varied HairDeck profiles')
   const roots = g.attributes.position
   for (let i = 0; i < data.roots; i++) {
     const j = i * roots.count / data.roots

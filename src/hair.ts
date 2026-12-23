@@ -1,4 +1,5 @@
 import * as T from 'three'
+import cards from './cards.json'
 import { smooth, type Person } from './identity'
 import { hairMotion } from './hairMotion'
 import { indexLevels } from './lod'
@@ -10,7 +11,8 @@ import { haircut, shapeGroom, type Cut } from './hairStyles'
 // split out narrower locks, and the rest carry fine silhouette hairs.
 const extraLayers = 7
 const vertexShader = `
-attribute vec3 tangent;
+attribute vec3 tangent, across;
+attribute vec4 profile;
 attribute vec4 strand;
 uniform float width, detail;
 attribute float flex;
@@ -24,11 +26,20 @@ void main(){
  float child=step(.5,id);
  float fine=step(2.5,id);
  float fade=child*smoothstep(id-1.,id,detail*${extraLayers}.);
- float a=88.*r+t*(2.+4.*r);
- vec3 offset=vec3(sin(a),cos(1.13*a),sin(1.7*a));
- float freeEnd=smoothstep(.0,.12,t);
- float spread=.64+fine*(.32+t*(.28+.89*step(.974,r)));
- vec3 p=position+offset*width*spread*abs(strand.x)*fade*freeEnd;
+ // Sample a flattened elliptical cross-section in the transported frame.
+ vec3 depth=cross(tangent,across);
+ float freeEnd=smoothstep(.0,.13,t);
+ float a=6.283185*r+t*(.32+.65*strand.w);
+ float w=profile.x, h=profile.y;
+ vec3 offset=across*cos(a)*(.44+.66*w)+depth*sin(a)*(.28+.95*h);
+ float loose=smoothstep(.94,.998,r)*fine;
+ float spread=fade*(.68+.54*fine+loose*t*1.65);
+ // Short flyaways lift from the combed surface along the temples.
+ float temple=smoothstep(.012,.054,position.z)*(1.-smoothstep(.095,.125,position.y));
+ float lift=temple*fine*fade*(1.-smoothstep(.08,.29,t));
+ offset+=lift*vec3(.41*cos(a),-.57-.63*r,.72+.51*sin(a));
+ vec3 bow=mat2x3(across,depth)*(profile.zw-.5);
+ vec3 p=position+width*abs(strand.x)*freeEnd*(offset*spread+bow*(.96+fine));
  // As in Humans 2, the tip trails the bend. Neighbouring locks share
  // most of the response, with a small timing difference between bundles.
  float delay=flex*(.52+.75*strand.w+.23*strand.z);
@@ -38,16 +49,21 @@ void main(){
  float protect=1.-smoothstep(.074,.125,length(p.xz));
  bend.xz-=outDir*min(0.,dot(outDir,bend.xz))*.94*protect;
  p+=bend*flex*flex;
- vec3 axis=normalize(tangent+flex*8.*bend+fade*(.048+.036*fine)*offset);
+ vec3 axis=normalize(tangent+flex*8.*bend+fade*(.023+.021*fine)*offset);
  along=mat3(modelMatrix)*axis;
  radial=mat3(modelMatrix)*normalize((p-vec3(0.,.026,-.009))*vec3(1.,.82,.86));
  viewDir=cameraPosition-(modelMatrix*vec4(p,1.)).xyz;
  vec4 q=modelViewMatrix*vec4(p,1.);
  vec3 v=mat3(modelViewMatrix)*axis;
  vec2 side=normalize(vec2(-v.y,v.x)+vec2(.00001));
- float size=mix(1.-.49*detail,fade*mix(.135,.043,fine),child);
- float taper=1.-.96*smoothstep(.54+.19*strand.z,1.,t);
- q.xy+=side*strand.x*width*size*taper*(.08+.92*freeEnd);
+ float size=mix(1.-.46*detail,fade*mix(.154,.036,fine),child);
+ float taper=mix(.36+.74*w,.68+.32*w,fine)*(1.-.91*smoothstep(.68+.16*r,1.,t));
+ // Keep coverage at grazing angles. Close cards use the projected width
+ // axis, while individual fibres and distant silhouettes face the camera.
+ vec2 projected=(mat3(modelViewMatrix)*across).xy;
+ projected*=smoothstep(-.24,.24,dot(projected,side))*2.-1.;
+ vec2 span=mix(side,projected,detail*(1.-fine)*.42);
+ q.xy+=span*strand.x*width*size*taper*(.055+.945*freeEnd);
  gl_Position=projectionMatrix*q;
  lock=vec4(sign(strand.x),t,r,strand.w);
 }
@@ -67,13 +83,14 @@ void main(){
  float root=smoothstep(0.,.37,lock.y);
  // Filter fine lines in screen space. Their phase stays attached to the
  // ribbon through turns, changes in resolution and head motion.
- float u=lock.x*(1.56+.83*lock.z)+lock.z*67.+lock.y*.42;
- float clarity=detail*(1.-smoothstep(.21,.82,fwidth(u)));
- float threads=clarity*(.65*sin(6.283185*u)+.35*sin(10.72*u));
- float edge=abs(lock.x)+threads*.11;
- if(edge>.97) discard;
- float shift=dot(t,normalize(l+view))+.07+.055*lock.x+.08*(lock.w-.5);
- float glint=exp(-shift*shift*63.);
+ float u=lock.x*(2.8+1.36*lock.z)+lock.z*73.+lock.y*.31;
+ float clarity=detail*(1.-smoothstep(.23,.77,fwidth(u)));
+ float grain=sin(6.283185*u+.55*sin(2.4*u+lock.y*3.));
+ float threads=clarity*(.62*grain+.38*sin(11.7*u+lock.y));
+ float edge=abs(lock.x)+threads*.13;
+ if(edge>.98) discard;
+ float shift=dot(t,normalize(l+view))+.065+.038*lock.x+.09*(lock.w-.5)+.041*threads;
+ float glint=exp(-shift*shift*mix(78.,132.,lock.z));
  float back=shift-.27;
  float bounce=exp(-back*back*29.);
  float rim=1.-abs(dot(n,view));
@@ -83,9 +100,12 @@ void main(){
  vec3 base=mix(pigment,vec3(.29,.27,.24),grey*.23)*dye;
  float body=(.48+.52*root)*(.78+.22*(1.-lock.x*lock.x));
  vec3 c=base*(.34+key*(1.06*light+.55*bounce));
- c+=vec3(.084,.079,.074)*glint*key*(.51+.88*lock.w);
+ c+=vec3(.106,.099,.093)*glint*key*(.41+.92*lock.w);
  c+=vec3(.024,.028,.034)*rim*rim*rim*(.43+.57*key);
- c*=body*(1.+.53*threads);
+ // Faint cool transmission through the outer fibres.
+ float halo=pow(max(0.,dot(n,normalize(vec3(-.55,.65,-.52)))),3.);
+ c+=vec3(.038,.044,.054)*halo*light*(.38+.62*rim)*root;
+ c*=body*(1.+.66*threads);
  gl_FragColor=vec4(c,fade*(1.-smoothstep(.72,.98,edge)));
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -129,18 +149,40 @@ function buildHair(p: Person, data: Models, fit: ReturnType<typeof dimensions>, 
   // Only positions require full precision. Normalized attributes save
   // bandwidth when the same ribbons are instanced for portrait detail.
   const tangents = new T.BufferAttribute(new Int16Array(positions.length), 3, true)
+  const across = new T.BufferAttribute(new Int8Array(positions.length), 3, true)
+  const profile = new T.BufferAttribute(new Uint8Array(roots * nodes * 8), 4, true)
   const flex = new T.BufferAttribute(new Uint8Array(positions.length / 3), 1, true)
   const tags = new T.BufferAttribute(new Int16Array(roots * nodes * 8), 4, true)
   const { indices, ranges } = ribbonLevels(roots, nodes)
-  const dir = new T.Vector3()
+  const dir = new T.Vector3(), prev = new T.Vector3(), axis = new T.Vector3()
+  const rotation = new T.Quaternion()
   for (let i = 0; i < roots; i++) {
     const { r, value, widthScale, tiePoint, mobility } = lock(i)
+    const card = cards[Math.floor(r * cards.length)]
     for (let j = 0; j < nodes; j++) {
       const n = (i * nodes + j) * 2
       dir.subVectors(points[Math.min(nodes - 1, j + 1)], points[Math.max(0, j - 1)]).normalize()
+      // Parallel transport (HairDeck Bishop frame). Re-seed a degenerate
+      // frame when a short guide doubles back or has coincident points.
+      if (!dir.lengthSq()) {
+        if (j) dir.copy(prev)
+        else dir.set(0, 1, 0)
+      }
+      if (!j) {
+        axis.copy(points[0]).setY(points[0].y - .026).cross(dir)
+        if (axis.lengthSq() < 1e-10) axis.set(1, 0, 0).cross(dir)
+        if (axis.lengthSq() < 1e-10) axis.set(0, 1, 0).cross(dir)
+        axis.normalize().applyAxisAngle(dir, (r - .5) * .8)
+      } else {
+        axis.applyQuaternion(rotation.setFromUnitVectors(prev, dir))
+      }
+      prev.copy(dir)
+      const sample = 4 * Math.round(j * (card.length / 4 - 1) / (nodes - 1))
       for (let side = 0; side < 2; side++) {
         points[j].toArray(positions, 3 * (n + side))
         flex.setX(n + side, mobility * Math.max(0, (j / (nodes - 1) - tiePoint) / (1 - tiePoint)))
+        across.setXYZ(n + side, axis.x, axis.y, axis.z)
+        for (let c = 0; c < 4; c++) profile.array[4 * (n + side) + c] = card[sample + c]
         tangents.setXYZ(n + side, dir.x, dir.y, dir.z)
         tags.setXYZW(n + side, (side * 2 - 1) * widthScale / 1.14, j / (nodes - 1), r, value)
       }
@@ -148,6 +190,8 @@ function buildHair(p: Person, data: Models, fit: ReturnType<typeof dimensions>, 
   }
   g.setAttribute('position', new T.BufferAttribute(positions, 3))
   g.setAttribute('tangent', tangents)
+  g.setAttribute('across', across)
+  g.setAttribute('profile', profile)
   g.setAttribute('strand', tags)
   g.setAttribute('flex', flex)
   g.setIndex(new T.BufferAttribute(indices, 1))

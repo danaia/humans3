@@ -191,6 +191,15 @@ float grain(vec3 p){
 float bell(vec2 p){return exp(-dot(p,p));}
 
 varying vec4 field, guide;
+// Keep the hairline anchored to template space. Break up the fitted
+// scalp mask with fine, combed tufts and fade the detail at a distance.
+float hairline(){
+ float proximity=1.-smoothstep(.045,.22,length(fwidth(guide.xyz)));
+ float tuft=sin(guide.x*27.+guide.y*8.+guide.z*13.);
+ float fuzz=grain(floor(guide.xyz*vec3(12.,4.,12.)))-.5;
+ float margin=field.z*(1.-field.z);
+ return field.z+margin*proximity*(.43*tuft+1.38*fuzz);
+}
 vec3 eyes(vec2 xy){
  vec2 d=xy-aim.xy+vec2(sign(guide.x)*aim.z,0.);
  float r=length(d);
@@ -271,7 +280,7 @@ vec3 complexion(){
  float arc=4.045-.27*(x-3.17)*(x-3.17);
  float edge=bell(vec2((x-3.14)*.65,(y-arc)*8.7))*smoothstep(8.,9.,z);
  tone*=field.y*(1.-.75*edge);
- return mix(tone,hairTone*(.37+.18*pore),smoothstep(.05,.95,field.z));
+ return mix(tone,hairTone*(.37+.18*pore),smoothstep(.06,.98,hairline()));
 }
 `
 export function portrait(p: Person, atlas: Atlas) {
@@ -415,7 +424,7 @@ export function portrait(p: Person, atlas: Atlas) {
       // producing a second, bright highlight through a dark hair part.
       .replace(
         '#include <opaque_fragment>',
-        `float coverage = smoothstep(.12, .83, field.z);
+        `float coverage = smoothstep(.18, .96, hairline());
          float fleck = grain(floor(guide.xyz * 12.));
          vec3 roots = hairTone * (.46 + .32 * fleck);
          outgoingLight = mix(outgoingLight, roots, coverage);
