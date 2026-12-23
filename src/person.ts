@@ -439,6 +439,7 @@ export function makePerson(p: Person, atlas?: Atlas, callSide = 0) {
   return {
     mesh,
     materials: [mesh.material, ...(face?.materials ?? [])],
+    hair: face?.hair,
     setDetail(pixelsPerMeter: number) {
       const pixels = (crown - chin) * p.headScale * pixelsPerMeter
       level = levelFor(pixels, level)

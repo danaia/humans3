@@ -16,6 +16,7 @@ import {
   Pause,
   Play,
   Shuffle,
+  Scissors,
   Check,
   SlidersHorizontal,
   UsersRound,
@@ -31,6 +32,7 @@ import {
 import { clamp, smooth, styles } from './identity'
 import { Walker, pi } from './walk'
 import { actions, closePass, population, handStyles, walkAround } from './crowd'
+import { cuts, type Cut } from './hairStyles'
 import { portraits } from './portrait'
 import { contactMap, street } from './street'
 import { actor } from './actor'
@@ -57,6 +59,8 @@ el('camera').prepend(icon(Camera))
 el('camera').append(icon(ChevronUp))
 el('regenerate').prepend(icon(Shuffle))
 el('exit').append(icon(X))
+el('hair').prepend(icon(Scissors))
+el('closeHair').append(icon(X))
 el('prev').append(icon(ChevronLeft))
 el('next').append(icon(ChevronRight))
 hint.append(icon(MousePointer2), 'Click a person to follow')
@@ -127,7 +131,53 @@ async function start() {
   }
   const cadence = el('cadence') as HTMLInputElement
   const stepLength = el('step') as HTMLInputElement
+  const density = el('density') as HTMLInputElement
+  function showHair(open: boolean) {
+    if (open) {
+      closeMenus()
+      showGait(false)
+    }
+    el('hairPanel').hidden = !open
+    el('hair').setAttribute('aria-expanded', String(open))
+  }
+  function syncHair() {
+    const person = actors[follow]
+    el('hair').hidden = !person || walkers[follow].p.cap
+    if (el('hair').hidden) return showHair(false)
+    const { hair } = person
+    density.value = String(hair.density)
+    el('densityValue').textContent = hair.density + '%'
+    for (const button of el('cuts').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.value === hair.style))
+    }
+  }
+  function hairChanged() {
+    syncHair()
+    realism.reset()
+    dirty = true
+  }
+  for (const cut of Object.keys(cuts) as Cut[]) {
+    const button = document.createElement('button')
+    button.value = cut
+    button.textContent = cuts[cut]
+    button.onclick = () => {
+      actors[follow].hair.setStyle(cut)
+      hairChanged()
+    }
+    el('cuts').append(button)
+  }
+  density.oninput = () => {
+    actors[follow].hair.density = density.valueAsNumber
+    hairChanged()
+  }
+  el('resetHair').onclick = () => {
+    actors[follow].hair.reset()
+    hairChanged()
+  }
+  el('hair').onclick = () => showHair(el('hairPanel').hidden)
+  el('closeHair').onclick = () => showHair(false)
   function showGait(open: boolean) {
+    if (open) showHair(false)
     el('gait').hidden = !open
     el('walker').setAttribute('aria-expanded', String(open))
   }
@@ -166,6 +216,7 @@ async function start() {
     displayPerson()
   }
   function displayPerson() {
+    syncHair()
     el('tracking').hidden = follow === -1
     hint.hidden = follow !== -1
     if (follow >= 0) {
@@ -448,6 +499,7 @@ async function start() {
     const open = el('processing').hidden
     closeMenus()
     showGait(false)
+    showHair(false)
     el('realism').setAttribute('aria-expanded', String(open))
     el('processing').hidden = !open
   }
@@ -455,6 +507,7 @@ async function start() {
     const open = el('scenarios').hidden
     closeMenus()
     showGait(false)
+    showHair(false)
     el('scenario').setAttribute('aria-expanded', String(open))
     el('scenarios').hidden = !open
   }
@@ -556,10 +609,11 @@ async function start() {
   document.addEventListener('keydown', (e) => {
     if (dialog.open || e.altKey || e.ctrlKey || e.metaKey) return
     const key = e.key.toLowerCase()
-    if (key === ' ' && e.target instanceof HTMLElement && e.target.closest('#scenarios, #effects')) return
+    if (key === ' ' && e.target instanceof HTMLElement && e.target.closest('#scenarios, #effects, #hair, #hairPanel')) return
     if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
     if (key === 'escape') {
       if (document.querySelector('.options:not([hidden])')) closeMenus()
+      else if (!el('hairPanel').hidden) showHair(false)
       else if (!el('gait').hidden) showGait(false)
       else view('Street view')
     } else if (key === ' ') {
@@ -570,6 +624,7 @@ async function start() {
       rate += 1 / 30
       dirty = true
     } else if (key === 'r') regenerate()
+    else if (key === 'h' && !el('hair').hidden) el('hair').click()
     else if (key === 'b') toggleRealism()
     else if (key === 's') toggleBones()
     else if (key === 'f') el('expand').click()

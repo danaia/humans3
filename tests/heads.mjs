@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Color, Texture, Vector3 } from 'three'
 import { population } from '../src/crowd.ts'
 import { pose } from '../src/walk.ts'
+import { cuts, haircut } from '../src/hairStyles.ts'
 import { crown, chin } from '../src/identity.ts'
 import { dimensions, portrait, unpack } from '../src/portrait.ts'
 
@@ -95,6 +96,51 @@ for (let i = 0; i < 16 * 120; i++) {
   }
 }
 assert.ok(lookedUp && Math.max(...fixations) - Math.min(...fixations) > 0.025)
+// A cut swaps just the guide geometry. The range, width and instance
+// count should be the only things changing as density and distance vary.
+const hair = head.mesh.children[0]
+const original = hair.geometry.attributes.position.array.slice()
+const initialCut = haircut(reader.p)
+const material = hair.material
+for (const style of Object.keys(cuts)) {
+  const old = hair.geometry
+  let retired = false
+  old.addEventListener('dispose', () => { retired = true })
+  head.hair.setStyle(style)
+  const g = hair.geometry
+  assert.equal(head.hair.style, style)
+  assert.equal(hair.material, material)
+  assert.equal(retired, old !== g)
+  assert.ok(g.attributes.position.array.every(Number.isFinite))
+  assert(g.index.array.every(i => i < g.attributes.position.count))
+  const roots = g.attributes.position
+  for (let i = 0; i < data.roots; i++) {
+    const j = i * roots.count / data.roots
+    const k = i * original.length / data.roots
+    assert.equal(roots.getX(j), original[k])
+    assert.equal(roots.getY(j), original[k + 1])
+    assert.equal(roots.getZ(j), original[k + 2])
+  }
+  for (const [level, pixels] of [420, 100, 44, 20].entries()) {
+    let previous = 0
+    for (const density of [50, 100, 140]) {
+      head.hair.density = density
+      head.detail(level, pixels)
+      assert.equal(hair.geometry, g)
+      assert.equal(g.instanceCount, level === 0 ? 8 : 1)
+      assert(g.drawRange.start + g.drawRange.count <= g.index.count)
+      const tris = g.drawRange.count / 3 * g.instanceCount
+      assert(tris <= (level === 0 ? 221184 : 27648), 'Exceeded hair budget')
+      const coverage = tris * material.uniforms.width.value
+      assert(coverage > previous, 'Density should increase coverage')
+      previous = coverage
+    }
+  }
+}
+head.hair.reset()
+assert.equal(head.hair.style, initialCut)
+assert.equal(head.hair.density, 100)
+assert.deepEqual(hair.geometry.attributes.position.array, original)
 head.dispose()
 atlas.map.dispose()
 assert.ok(Math.max(...ratios) - Math.min(...ratios) > 0.06)

@@ -65,7 +65,7 @@ for (const walker of people) {
   }
   p.setDetail(320 / height)
   assert.equal(head.geometry.drawRange.count, data.triangles.length)
-  assert.equal(hair.geometry.instanceCount, 16)
+  assert.equal(hair.geometry.instanceCount, 8)
   for (const m of [body, head]) {
     const close = { ...m.geometry.drawRange }
     m.onBeforeShadow()

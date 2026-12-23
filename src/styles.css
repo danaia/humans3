@@ -392,7 +392,7 @@ dd {
   width: 1.06em;
   margin-left: 0.25em;
 }
-#gait {
+:is(#gait, #hairPanel) {
   position: absolute;
   z-index: 2;
   right: 1.7vw;
@@ -408,52 +408,52 @@ dd {
   max-height: calc(100dvh - 216px);
   overflow: auto;
 }
-#gait h2 {
+:is(#gait, #hairPanel) h2 {
   font-size: 17px;
 }
-#dismiss {
+:is(#dismiss, #closeHair) {
   padding: 0;
   width: 26px;
   height: 26px;
 }
-#dismiss svg {
+:is(#dismiss, #closeHair) svg {
   width: 18px;
 }
-:is(#styles, #hands) {
+:is(#styles, #hands, #cuts) {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 5px;
 }
-:is(#styles, #hands) button {
+:is(#styles, #hands, #cuts) button {
   font-size: 13px;
   background: #ffffff12;
   font-weight: 560;
   border: 1px solid #ffffff11;
 }
-:is(#styles, #hands) button:hover {
+:is(#styles, #hands, #cuts) button:hover {
   background: #ffffff30;
 }
-:is(#styles, #hands) button[aria-pressed='true'] {
+:is(#styles, #hands, #cuts) button[aria-pressed='true'] {
   background: var(--lime);
   color: black;
 }
-:is(#gait, #processing) label {
+:is(#gait, #processing, #hairPanel) label {
   display: flex;
   justify-content: space-between;
   margin: 17px 0 7px;
   font-weight: 550;
   font-size: 13px;
 }
-:is(#gait, #processing) output {
+:is(#gait, #processing, #hairPanel) output {
   font-variant-numeric: tabular-nums;
   color: var(--lime);
 }
-:is(#gait, #processing) input {
+:is(#gait, #processing, #hairPanel) input {
   width: 100%;
   accent-color: var(--lime);
   margin: 0;
 }
-#reset {
+:is(#reset, #resetHair) {
   margin-top: 12px;
   width: 100%;
   border: 1px solid #ffffff44;
@@ -464,13 +464,13 @@ dd {
     margin: 0;
     padding: 0 0.15em;
   }
-  #gait {
+  :is(#gait, #hairPanel) {
     right: 12px;
     top: max(68px, calc(env(safe-area-inset-top) + 50px));
   }
 }
 @media (max-height: 530px) {
-  #gait {
+  :is(#gait, #hairPanel) {
     max-height: calc(100dvh - 78px);
     top: 64px;
   }
@@ -591,7 +591,7 @@ dd {
 }
 
 @media (max-height: 790px) {
-  #gait {
+  :is(#gait, #hairPanel) {
     padding: 12px 16px;
   }
   #gait label,
@@ -604,11 +604,11 @@ dd {
   #traits {
     margin-bottom: 0.8em;
   }
-  #reset {
+  :is(#reset, #resetHair) {
     margin-top: 7px;
     height: 30px;
   }
-  :is(#styles, #hands) button {
+  :is(#styles, #hands, #cuts) button {
     height: 31px;
   }
 }
@@ -720,5 +720,63 @@ dd {
   #scenario svg:first-child {
     display: block;
     font-size: 15px;
+  }
+}
+
+#tracking #hair {
+  gap: .36em;
+  margin-right: .32em;
+}
+#hair[aria-expanded=true] {
+  color: var(--lime);
+}
+@media (max-width: 720px) {
+  #hair span { display: none; }
+  #tracking #hair { margin: 0; }
+}
+@media (max-width: 380px) {
+  #tracking { font-size: 11px; }
+}
+@media (max-height: 620px) and (min-width: 621px) {
+  #hairPanel {
+    width: min(246px, 31vw);
+    padding: 10px;
+    max-height: calc(100dvh - 160px);
+  }
+  #cuts button {
+    font-size: 12px;
+    padding: 0 3px;
+  }
+}
+@media (max-width: 620px), (max-aspect-ratio: 1/1) {
+  #hairPanel {
+    inset: auto 10px calc(max(18px, env(safe-area-inset-bottom)) + 118px);
+    width: auto;
+    max-height: 35dvh;
+    padding: 10px 14px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  #hairPanel .title, #cuts {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  #cuts {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  #cuts button {
+    font-size: 12px;
+    height: 29px;
+    padding: 0 3px;
+  }
+  #hairPanel label { margin: 0; }
+  #resetHair {
+    grid-column: 2;
+    grid-row: 3 / 5;
+    height: 34px;
+    margin: 0;
   }
 }

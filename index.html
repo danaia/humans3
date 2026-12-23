@@ -60,11 +60,22 @@
         <h3>Hands</h3>
         <div id="hands" role="group" aria-label="Hand position"></div>
       </section>
+      <section id="hairPanel" aria-label="Hair settings" hidden>
+        <div class="title">
+          <h2>Hair</h2>
+          <button id="closeHair" aria-label="Close hair settings"></button>
+        </div>
+        <div id="cuts" role="group" aria-label="Hairstyle"></div>
+        <label for="density">Density <output id="densityValue"></output></label>
+        <input type="range" id="density" min="50" max="140" step="5" />
+        <button id="resetHair">Reset hair</button>
+      </section>
       <section id="dock" aria-label="Simulation">
         <div id="hint"></div>
         <div id="tracking" hidden>
           <button id="exit" aria-label="Back to street view" title="Back to street view (Esc)"></button>
           <button id="walker" aria-expanded="false" aria-controls="gait" title="Adjust this walk"></button>
+          <button id="hair" aria-expanded="false" aria-controls="hairPanel" title="Hair style and density (H)" aria-label="Hair"><span>Hair</span></button>
           <button id="prev" aria-label="Previous walker"></button>
           <button id="next" aria-label="Next walker"></button>
         </div>
@@ -124,6 +135,8 @@
           <dd>Scenarios</dd>
           <dt>Gait and hands</dt>
           <dd>Click walk label</dd>
+          <dt>Style hair</dt>
+          <dd>Follow, then H</dd>
           <dt>Change person</dt>
           <dd>← &nbsp; →</dd>
           <dt>Phone users</dt>

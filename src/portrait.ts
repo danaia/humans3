@@ -307,10 +307,15 @@ export function portrait(p: Person, atlas: Atlas) {
     s.fragmentShader = s.fragmentShader
       .replace('void main() {', surface + '\nvoid main() {')
       .replace('#include <map_fragment>', 'diffuseColor.rgb=complexion();')
-      // The overlying fibers provide highlights at the part.
+      // The roots form a matte underlayer. Keep the skin BRDF from
+      // producing a second, bright highlight through a dark hair part.
       .replace(
-        '#include <lights_physical_fragment>',
-        '#include <lights_physical_fragment>\nmaterial.specularColor *= 1.0 - 0.98 * field.z;',
+        '#include <opaque_fragment>',
+        `float coverage = smoothstep(.12, .83, field.z);
+         float fleck = grain(floor(guide.xyz * 12.));
+         vec3 roots = hairTone * (.46 + .32 * fleck);
+         outgoingLight = mix(outgoingLight, roots, coverage);
+         #include <opaque_fragment>`,
       )
   }
   const mesh = new T.Mesh(geo, mat)
@@ -367,6 +372,7 @@ export function portrait(p: Person, atlas: Atlas) {
   }
   return {
     mesh,
+    hair: hair.settings,
     update,
     detail(level: number, pixels: number) {
       faceLevel(level)
