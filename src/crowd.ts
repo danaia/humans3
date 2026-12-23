@@ -1,6 +1,7 @@
 import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
 import { Motion } from './motion'
+import { Forecast, forecastTraffic } from './traffic'
 import { Attention, type Passer } from './attention'
 import { conversation, phoneCall } from './conversation'
 
@@ -120,18 +121,19 @@ export type Action = keyof typeof actions
 
 // Hermite paths share a velocity at each contact. Prediction and playback
 // must use the same path, including the time spent stationary at its end.
-function pathAt(a: Step, b: Step, t: number) {
+function pathAt(a: Step, b: Step, t: number, pos = new V()) {
   const u = clamp(t)
   const start = u * (1 - u) ** 2 * a.duration
   const end = (u - 1) * u * u * a.duration
   const h = smooth(0, 1, u)
-  const pos = a.pos.clone().lerp(b.pos, h).addScaledVector(a.velocity, start).addScaledVector(b.velocity, end)
+  pos.copy(a.pos).lerp(b.pos, h).addScaledVector(a.velocity, start).addScaledVector(b.velocity, end)
   return { pos, yaw: mix(a.yaw, b.yaw, h) }
 }
 
 export class Walker {
   readonly original: number
   readonly motion: Motion
+  readonly forecast = new Forecast()
   target: Person
   private changing = false
   setGait(style: number) {
@@ -184,6 +186,7 @@ export class Walker {
     return this.attention.yaw
   }
   caution = 0
+  brace = 0
   // Keep separate clearances for the two arms. A person can be threading
   // a gap with someone close on each side, even while looking at just one.
   readonly tuck = [0, 0]
@@ -332,6 +335,26 @@ export class Walker {
       duration,
     }
   }
+  predict(seconds: number, out: V) {
+    const { now, next, p } = this
+    const remaining = (1 - this.phase) * now.duration
+    if (this.station || seconds <= remaining) {
+      pathAt(now, next, this.phase + seconds / now.duration, out)
+      return
+    }
+    out.copy(next.pos)
+    if (!next.move) return
+    // Keep the planned tangent at contact. Lateral motion decays, while
+    // forward motion recovers toward the walker's own preferred speed.
+    const t = seconds - remaining
+    const decay = this.action ? .4 : .87
+    const coast = decay * (1 - Math.exp(-t / decay))
+    out.addScaledVector(next.velocity, coast)
+    if (!this.action) {
+      const cruise = this.companion ? 1.1 : p.step * p.cadence / 60
+      out[this.axis] += this.dir * cruise * (t - coast)
+    }
+  }
   get center() {
     return pathAt(this.now, this.next, this.phase)
   }
@@ -415,6 +438,7 @@ export class Walker {
       step.print.add(translation)
     }
     this.trips++
+    this.forecast.reset()
     this.passing = null
     this.endPass()
   }
@@ -518,9 +542,12 @@ export class Walker {
       const nearby = smooth(3.2, 0.84, range) * aheadWeight
       const involved = other === this.peer || other === this.passing
       const obstacle = other === this.passing ? 0.29 + 0.32 * this.attention.frustration : 0
-      const score =
+      const forecast = other.id === this.forecast.focus ? this.forecast.interest : 0
+      const score = Math.max(
         clamp(threat + nearby * (0.24 * this.p.attention + obstacle)) *
-        (involved ? 1 : 0.53 + 0.21 * this.p.attention)
+          (involved ? 1 : 0.53 + 0.21 * this.p.attention),
+        forecast * (.34 + .16 * this.p.attention),
+      )
       const priority = score * (other.id === this.attention.watching ? 1.24 : 1)
       if (priority > best) {
         best = priority
@@ -614,7 +641,7 @@ export class Walker {
         const extent = w.action === 'pickup' ? 0.21 : w.station || w.action === 'phone' ? 0.14 : 0.06
         return extent * Math.max(0, sign * atContact.dot(forward(w.next.yaw))) ** 2
       }
-      const clearance = this.clearance + other.clearance + 0.031 + ahead(other, 1) + ahead(this, -1)
+      const clearance = this.clearance + other.clearance + 0.064 + ahead(other, 1) + ahead(this, -1)
       let prev = path[0].clone().sub(other.center.pos)
       // A new reach can expand someone's reserved space during a step.
       // Always permit an escape that only increases the current separation.
@@ -638,16 +665,14 @@ export class Walker {
   private passingSide(o: Walker, nearby: Walker[], low: number, high: number) {
     const gap = this.gap(o)
     const speed = (this.p.step * this.p.cadence) / 60
-    const eta = clamp(gap / Math.max(0.35, speed - o.speed), 0.35, 2.3)
+    const eta = clamp(gap / Math.max(0.35, speed - o.speed), 0.35, 2)
     const score = (side: number) => {
       const aim = o.next.off + side * (o.clearance + this.clearance + 0.086)
       const off = clamp(aim, low, high)
       let cost = Math.abs(this.now.off - off) + 14 * Math.abs(off - aim)
+      const ours = this.point(this.now.d + speed * eta, off)
       for (const n of nearby) {
-        if (n === o) continue
-        const other = n.center.pos.addScaledVector(n.next.velocity, eta)
-        const ours = this.point(this.now.d + speed * eta, off)
-        cost += 3 * Math.max(0, 1.15 - ours.distanceTo(other))
+        if (n !== o) cost += 3 * Math.max(0, 1.15 - n.forecast.distanceTo(ours, eta))
       }
       return cost
     }
@@ -674,7 +699,8 @@ export class Walker {
     const high = main ? Math.min(3.08, this.lane + room) : this.lane + margin
     const speed = (p.step * p.cadence) / 60
     let target = this.lane + 0.25 * drift(this.count * 0.17, p.seed + 15) + 0.26 * (p.phase - 0.5)
-    let pace = 1
+    target += clamp(this.forecast.offset, -.32, .32)
+    let pace = this.forecast.pace
     let yielding = false
     let obstacle: Walker | null = null,
       nearest = Infinity
@@ -691,7 +717,11 @@ export class Walker {
         // reach the intersection on their next step, give priority to the
         // person already closer to it. Keep the waiting foot in its lane.
         if (!o.companion && gap > cross && gap > 0.78 && cross < 1.19 && gap < 1.9) {
-          pace = Math.min(pace, clamp((gap - 0.92) / p.step))
+          // A committed step clearing the intersection lets us roll through
+          // on a shortened stride. Still check the entire swept path below.
+          const leaving = (o.next.pos[o.axis] - now.pos[o.axis]) * o.dir
+          const release = .46 * smooth(.13, .76, leaving)
+          pace = Math.min(pace, clamp((gap - 0.92) / p.step, release, 1))
           yielding = true
         }
         const arrival = gap / speed
@@ -923,6 +953,9 @@ export class Walker {
   }
 
   tick(dt: number, others: Walker[]) {
+    if (others.length) {
+      if (this.time >= this.forecast.refreshAt) forecastTraffic(others, this.time)
+    } else if (this.forecast.refreshAt) this.forecast.reset()
     this.time += dt
     if (this.callSide && this.dialogue) {
       const phrase = phoneCall(this.time, this.callSide, this.p.seed)
@@ -977,14 +1010,20 @@ export class Walker {
     this.attention.tick(dt, Math.max(this.obstruction, 0.8 * squeeze))
     // Ease into a change of side in two stages. Keep arm clearance
     // responsive even while the rib cage is unwinding.
-    const turn = this.closeGoal * (1 - 0.88 * Math.min(...this.tuck))
+    const { left, right } = this.forecast
+    // Start shifting the upper body before the gap closes. Opposite
+    // demands cancel the lean but still draw in both elbows.
+    this.brace = mix(this.brace, left - right, 1 - Math.exp(-dt * 7))
+    const anticipation = .53 * (left - right)
+    const turn = mix(anticipation, this.closeGoal, smooth(0, .5, Math.abs(this.closeGoal))) *
+      (1 - 0.88 * Math.min(...this.tuck))
     this.shoulderTurn = mix(this.shoulderTurn, turn, 1 - Math.exp(-dt * 14))
     const follow = (this.shoulderTurn - this.caution) * (1 - Math.exp(-dt * 11))
     this.caution += clamp(follow, -3.1 * dt, 3.1 * dt)
     // A newly noticed passer changes the target immediately. The upper
     // arm follows the shoulder with a short lag, avoiding a wrist jerk.
     for (let i = 0; i < 2; i++) {
-      const target = Math.max(this.tuck[i], i ? this.caution : -this.caution)
+      const target = Math.max(this.tuck[i], i ? this.caution : -this.caution, .58 * (i ? left : right))
       this.armTuck[i] = mix(this.armTuck[i], target, 1 - Math.exp(-dt * 17))
     }
     // The trunk and arms carry speed through a change of stride. Use

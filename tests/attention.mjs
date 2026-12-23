@@ -97,7 +97,7 @@ const friendly = street[1],
   yielding = street[2]
 const alone = population(1)[1]
 let previous = street.map(pose)
-let peakRise = 0
+let peakRise = 0, ledTurn = false, heldUp = false
 for (let n = 1; n <= 960; n++) {
   for (const w of street) w.tick(dt, street)
   alone.tick(dt, [])
@@ -124,24 +124,28 @@ for (let n = 1; n <= 960; n++) {
   if (n === 216) assert.ok(greeting.smile < 0.1, 'Lingering greeting')
   assert.equal(alone.attention.frustration, 0, 'Voluntary stops and turns should be uneventful')
 
-  // The perpendicular sidewalk traffic now crosses walker 03 early.
-  // They brake, show frustration, then relax once the path is clear.
+  // Walker 03 now yields on a shorter stride instead of stopping.
+  // Keep checking the stronger reaction when traffic actually forces a stop.
   const frame = frames[yielding.id]
-  if (n === 139) assert.ok(yielding.speed === 0 && yielding.momentum > 0.3)
+  if (n === 139) assert.ok(yielding.speed > .15 && yielding.speed < .9 && yielding.momentum > .3)
   if (n === 180) {
-    assert.equal(yielding.status, 'Yielding')
-    assert.ok(frame.face.knit > 0.7 && frame.face.press > 0.72 && frame.face.smile < 0.03)
+    assert.equal(yielding.status, 'Walking')
+    assert.ok(frame.face.knit > .5 && frame.face.press > .5 && frame.face.smile < .03)
   }
   if (n === 420) assert.ok(yielding.speed > 1 && frame.face.press < 0.1 && frame.face.knit < 0.15)
   if (n >= 136 && n <= 420) {
     const speed = (frame.pelvis.y - previous[yielding.id].pelvis.y) / dt
     peakRise = Math.max(peakRise, speed)
   }
-  if (n === 495) {
-    assert.ok(other.attention.turn > 0.1 && other.gaze > other.attention.headYaw)
-    assert.ok(other.attention.headYaw > 0.07 && frames[other.id].face.lift > 0.01)
+  // The time and identity of the next lane change depend on who yields.
+  for (const w of street) {
+    const { face } = frames[w.id]
+    if (w.attention.turn > .1 && w.gaze > w.attention.headYaw && w.attention.headYaw > .07 && face.lift > .01)
+      ledTurn = true
+    if (w.status === 'Yielding' && face.knit > .7 && face.press > .72 && face.smile < .03) heldUp = true
   }
   previous = frames
 }
+assert.ok(ledTurn && heldUp, 'Missing gaze lead or response to a forced stop')
 assert.ok(peakRise < 0.6, 'Sprang up on a recovery step')
 console.log({ turn: walker.attention.turn, browLift: alert.lift, lipPress: passing.press, peakRise })

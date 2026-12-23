@@ -241,7 +241,10 @@ export function pose(w: Walker) {
     0.46 * w.caution * (1 - bend) * (1 - 0.55 * g.reading) +
     0.062 * rest * slow(43, 0.48) +
     g.reading * (g.check?.[4] ?? 0) * 0.64
-  const roll = motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance
+  // Load the far side of the rib cage, then let the neck counterbalance
+  // so the eyes can stay on the approaching person. Keep the grip steady.
+  const avoid = w.brace * (1 - bend) * (1 - g.reading) * (w.callSide ? .38 : 1)
+  const roll = motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance + .052 * avoid
   const chestQ = rot(yaw + twist + 0.021 * slow(13) + 0.48 * pivot, pitch, roll)
   // The lower back curves slightly forward, then the rib cage settles
   // back above the hips. Release that counter-curve during a full bend.
@@ -259,6 +262,7 @@ export function pose(w: Walker) {
     .clone()
     .add(new V(0, p.trunk * 0.66 + 0.0035 * breath, -lumbar).applyQuaternion(rot(yaw, pitch, sway)))
   chest.y += 0.6 * absorb
+  chest.addScaledVector(across(yaw), -.013 * avoid * p.scale)
   // Make up for different arm lengths by sinking farther into the knees.
   // Both prints stay fixed while the hand closes on the ground target.
   if (take) {
@@ -306,7 +310,7 @@ export function pose(w: Walker) {
     0.38 * pickup * (1 - bend) +
     face.nod
   const listen = w.dialogue ? -w.callSide * (0.072 + 0.038 * (1 - w.dialogue.speaking)) : 0
-  const cant = sway * .28 + .033 * slow(18, .43) + listen + turnWeight * attention.tilt
+  const cant = sway * .28 + .033 * slow(18, .43) + listen + turnWeight * attention.tilt - .039 * avoid
   const headQ = rot(yaw + turnHead, nod, cant)
   // Residual gaze is relative to the rotating skull. As the head catches
   // up, the irises recenter instead of adding the same turn twice.
@@ -327,7 +331,7 @@ export function pose(w: Walker) {
   const neckAim = rot(
     yaw + turnHead + .72 * turnWeight * (attention.neckYaw - attention.headYaw),
     nod + .72 * freeLook * (attention.neckDown - attention.headDown),
-    cant,
+    cant + .09 * avoid,
   )
   const neckQ = chestQ.clone().slerp(neckAim, .43)
   const head = new V(0, p.earRise - p.neckRise, p.headSet - p.neckSet).applyQuaternion(neckQ).add(neck)
@@ -356,15 +360,16 @@ export function pose(w: Walker) {
     // Elevation and protraction pivot at the sternum. The sleeve and
     // shoulder socket share the rotation, leaving the collar in place.
     const holding = calling ? 1 : s < 0 ? g.reading : strap
+    const nearShoulder = Math.max(0, s * avoid)
     const shrug =
       free *
         (0.005 * lift -
           0.004 * trail +
-          0.003 * tuck +
+          0.003 * tuck + .009 * nearShoulder +
           0.002 * breath +
           blocked * (s * p.asym * 0.022 + 0.004)) +
       0.005 * holding
-    const protract = free * (0.008 * tuck - 0.009 * armPhase) + (calling ? -0.018 : 0.012 * holding)
+    const protract = free * (0.008 * tuck - 0.009 * armPhase - .017 * nearShoulder) + (calling ? -0.018 : 0.012 * holding)
     const lever = (s * p.scale) / p.socket
     const clavicleQ = chestQ.clone().multiply(rot(-lever * protract, 0, lever * shrug))
     const shoulder = new V(s * p.socket, -0.014, p.shoulderSet).applyQuaternion(clavicleQ).add(chest)
