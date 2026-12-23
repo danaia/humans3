@@ -309,7 +309,7 @@ export function pose(w: Walker) {
   if (p.runner) pitch = .037 + .061 * upperDrive + .049 * w.acceleration +
     .013 * sin(2 * wave - .48) * drive + .009 * breath
   if (p.rollator) pitch = .518 + .045 * limp + .017 * sin(2 * wave - .4) * drive + .015 * breath + .022 * slow(12, .35)
-  if (act) pitch = .035 + act.base[3] + .007 * breath
+  if (act) pitch = .035 + act.base[3] + .007 * breath - .055 * act.lift
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   // Short shuffling steps turn the trunk together. A full stride lets
   // the shoulders counter-rotate and start a change of heading first.
@@ -365,7 +365,7 @@ export function pose(w: Walker) {
   const face = w.attention.face(t, read, pickup, scan)
   if (act) {
     face.smile += .23 + .1 * slow(71, .42)
-    face.lift += .09 + .06 * cos(2 * act.phase)
+    face.lift += .08 + .23 * act.elevation
   }
   if (w.dialogue) {
     const { jaw, emphasis, speaking, response, glance } = w.dialogue
@@ -379,14 +379,14 @@ export function pose(w: Walker) {
   const attention = w.attention
   const turnWeight = freeLook * (w.callSide ? .55 : 1)
   // Watch the top of the pattern. The eyes lead a smaller head turn.
-  const turnHead = act ? -.054 * cos(act.phase - .54) + .016 * slow(16) :
+  const turnHead = act ? .36 * act.focus + .016 * slow(16) :
     motion.look * drive +
     0.026 * slow(16) +
     0.92 * scan -
     0.12 * read -
     0.18 * bend +
     turnWeight * attention.headYaw
-  const nod = act ? -.175 - .03 * cos(2 * act.phase - .42) + .024 * slow(17) :
+  const nod = act ? -.117 - .37 * act.elevation + .024 * slow(17) :
     p.gaze +
     motion.nod * drive +
     0.027 * slow(17, 0.35) +
@@ -400,8 +400,8 @@ export function pose(w: Walker) {
   const headQ = rot(yaw + turnHead, nod, cant)
   // Residual gaze is relative to the rotating skull. As the head catches
   // up, the irises recenter instead of adding the same turn twice.
-  const eyeYaw = act ? -.125 * cos(act.phase + .18) : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
-  const eyePitch = act ? .12 + .055 * cos(2 * act.phase + .2) :
+  const eyeYaw = act ? .93 * act.focus : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
+  const eyePitch = act ? .085 + .25 * act.elevation :
     nod -
     p.gaze -
     freeLook * w.attention.down -

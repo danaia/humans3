@@ -259,7 +259,7 @@ async function start() {
     if (activity.textContent !== label) activity.textContent = label
   }
   function fullBodyDistance(w: Walker) {
-    return w.p.juggler ? 4.94 : w.station ? (w.station.seated ? 3.87 : 4.21) : 4.68
+    return w.p.juggler ? 5.9 : w.station ? (w.station.seated ? 3.87 : 4.21) : 4.68
   }
   function view(name: string, id = -1) {
     if ((name === 'Portrait' && id !== follow) || name === 'Phone view' || mode === 'Phone view') snap = true
@@ -363,7 +363,7 @@ async function start() {
     }
     const height = w ? Math.max(w.p.height, pair?.p.height ?? 0) : 1.75
     goal.y = w ? height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
-    if (w?.p.juggler) goal.y = height * .53
+    if (w?.p.juggler) goal.y = height * .61
     // Keep the phone above the playback controls while the walker crouches.
     if (target && w.action === 'pickup') {
       const u = w.actionTime / w.duration

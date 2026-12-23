@@ -7,7 +7,6 @@ const tau = 2 * Math.PI
 const gravity = 9.81
 export const ballRadius = .04
 export const phraseTime = 12 * beat
-const mod = (n: number, d: number) => (n % d + d) % d
 const eventTime = (n: number) => n * beat + .028 * Math.sin(tau * n / 12) + .009 * Math.sin(tau * n / 6)
 
 export const tricks = ['Columns', 'Tennis', 'Box', 'Reverse cascade', 'Three-ball flash', 'Half shower'] as const
@@ -60,7 +59,7 @@ function score(trick: Trick, scale: number) {
     // Launch the incoming middle ball closer to the centre line, so
     // it clears the ball descending into the outside hand.
     events[1].release.center.x = .052 * scale
-    events[2] = vertical(right, 1, 2.5)
+    events[2].release = vertical(right, 1, 2.5).release
     events[3] = vertical(left, 1.93, 2.5)
     events[6] = vertical(left, 4.59, 5.5)
     events[8] = vertical(right, 7.59, 8.5)
@@ -98,11 +97,12 @@ function score(trick: Trick, scale: number) {
     for (let i = 2; i <= 8; i += every) {
       const s = events[i].side
       const high = every === 1 ? .042 : .17
-      events[i].release = point(i, .364 * s, 1.255 + high, .51, -.48 * s, 1.65)
+      const lead = every === 3 ? .146 : every === 2 ? .103 : 0
+      events[i].release = point(i - lead, .364 * s, 1.255 + high, .51, -.48 * s, 1.65)
       // The underneath throw travels in a separate plane.
       if (i === 2 || every > 1) events[i - 1].release.center.z = .356 * scale
       if (i === 8 || every > 1) events[(i + 4) % 12].catch.center.z = .356 * scale
-      events[i + 3].catch = point(i + 2, -.122 * s, 1.218 + high, .485, -.3 * s, -1.2)
+      events[i + 3].catch = point(i + 2 + lead, -.122 * s, 1.218 + high, .485, -.3 * s, -1.2)
     }
   }
   // Lead in and out with the same two cascade throws in every score.
@@ -114,7 +114,9 @@ function score(trick: Trick, scale: number) {
     ...events.slice(0, 3).map(e => shifted(e, phraseTime))]
   const hands = [right, left].map(s => loop.concat(extra).filter(e => e.side === s).sort((a, b) => a.catch.time - b.catch.time))
   const colors = [0, 1, 2].map(id => loop.filter((_, i) => i % 3 === id))
-  colors[2].splice(3, 0, ...extra)
+  // The red ball makes two additional passes during the box.
+  colors[2].push(...extra)
+  colors[2].sort((a, b) => a.catch.time - b.catch.time)
   return { hands, colors }
 }
 
@@ -160,33 +162,36 @@ function hand(events: Exchange[], t: number, scale: number, flash: boolean) {
 
 export type CatchHand = ReturnType<typeof hand>
 
-// Shuffle complete sets, with a different opener at a set boundary.
-// The schedule is independent of frame rate, pause and camera changes.
+// Alternate two-handed figures with crossing patterns. Shuffle each
+// group independently so each set covers all six without a repeat.
 export class Routine {
   private readonly scores
-  private readonly random
-  private readonly order: Trick[] = []
-  constructor(private readonly scale: number, seed: number) {
-    this.random = seededRandom(seed)
+  private set = -1
+  private order: Trick[] = []
+  constructor(private readonly scale: number, private readonly seed: number) {
     this.scores = new Map(tricks.map(name => [name, score(name, scale)]))
   }
-  private pick(index: number) {
-    while (index >= this.order.length) {
-      const deck = [...tricks]
-      for (let i = deck.length - 1; i > 0; i--) {
-        const j = Math.floor(this.random() * (i + 1))
-        ;[deck[i], deck[j]] = [deck[j], deck[i]]
+  name(time: number) {
+    const index = Math.floor(time / phraseTime)
+    const set = Math.floor(index / tricks.length)
+    if (set !== this.set) {
+      const random = seededRandom(this.seed + Math.imul(set, 0x9e3779b9))
+      const shuffle = (parity: number) => {
+        const group = tricks.filter((_, i) => i % 2 === parity)
+        for (let i = group.length - 1; i > 0; i--) {
+          const j = Math.floor(random() * (i + 1))
+          ;[group[i], group[j]] = [group[j], group[i]]
+        }
+        return group
       }
-      if (deck[0] === this.order.at(-1)) [deck[0], deck[1]] = [deck[1], deck[0]]
-      this.order.push(...deck)
+      const crossing = shuffle(1)
+      this.order = shuffle(0).flatMap((name, i) => [name, crossing[i]])
+      this.set = set
     }
-    return this.order[index]
-  }
-  name(t: number) {
-    return this.pick(Math.floor(t / phraseTime))
+    return this.order[index % tricks.length]
   }
   sample(time: number) {
-    const t = time % phraseTime
+    const t = time - Math.floor(time / phraseTime) * phraseTime
     const name = this.name(time)
     const { hands, colors } = this.scores.get(name)!
     const flash = name === 'Three-ball flash'
@@ -202,10 +207,22 @@ export class Routine {
       point.y += .5 * gravity * age * (flight - age)
       return point
     })
-    const f = t / phraseTime * take.length
+    const f = (t / phraseTime * take.length) % take.length
     const j = Math.floor(f)
     const base = take[j].map((v, k) => mix(v, take[(j + 1) % take.length][k], f - j))
-    return { balls, arms, base, phase: Math.PI * t / beat }
+    // Follow the upper part of the pattern. Weighting by height avoids
+    // snapping the gaze between balls as they pass each other.
+    let sum = 0, x = 0, y = 0
+    for (const ball of balls) {
+      const weight = smooth(1.3, 2.2, ball.y)
+      sum += weight
+      x += weight * ball.x
+      y += weight * (ball.y - 1.7)
+    }
+    const lift = flash ? smooth(2.6, 4.1, t / beat) * smooth(8, 6, t / beat) : 0
+    const focus = x / (.35 + sum)
+    const elevation = y / (.35 + sum) + .16 * lift
+    return { balls, arms, base, focus, elevation, lift }
   }
 }
 

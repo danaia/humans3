@@ -35,7 +35,7 @@ The pipeline uses linear half-float color and depth, half-resolution occlusion w
 ## Follow a walk
 
 - Click a person to follow them. The left and right arrows cycle through all 32 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–32. Esc returns to the street.
-- Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. Try **Front view** to see the balls cross or **Side view** to watch his wrists cushion the catches.
+- Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. His label names the current trick. Try **Front view** for the patterns or **Side view** to watch his wrists cushion the catches. Press **R** to reshuffle the routine with the next crowd.
 - Press **W** or choose **Walking frame** in the camera menu to follow Arthur, person **31**. Side view shows his uneven steps and how he leans on the grips. Press **R** to vary his rhythm with the next crowd.
 - Press **J** or choose **Jogger** in the camera menu to follow Kai, person **30** in teal. Try **Side view** for foot contact or **Front view** to see how he moves his shoulders through a gap. Press **R** for another crowd and different arm and route variations.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
@@ -125,11 +125,22 @@ In open space he aims for 158 steps per minute and 80 cm per step. The leg solve
 
 Arthur takes short steps along the outer edge of the crossing with a four-wheeled walker. He spends less time on his left foot and dips into the handles as it takes his weight. Each pair of steps has its own pace, including occasional hesitations. The rhythm repeats for the same crowd. Both hands track the handles, the wheels turn with distance and the crowd checks space for the front wheels when planning a crossing. `tests/rollator.mjs` checks his timing, grip, foot contact and clearance.
 
-### Nico’s three-ball cascade
+### Nico’s juggling routine
 
-The feet stay planted beside the wall. Kimodo supplies the hip shifts, spine pitch and shoulder movement over six hand cycles. In `src/juggle.ts`, the hands trade roles on each beat. One hand catches wide and scoops inward while the other releases and returns to the outside. Each ball travels under gravity for two beats and spends one beat in the receiving palm. Small timing changes affect the height of each throw. The hand and the held ball share one target, and arm IK keeps the elbows bent. All three balls share a single instanced mesh.
+Nico alternates two-handed tricks with crossing throws. Each set shuffles all six tricks, plays each once and returns to a short cascade between them. The order is repeatable for the same crowd.
 
-Press **Space** to pause and **.** to step through a catch. `tests/juggle.mjs` checks gravity, hand contact, alternating catches, ball clearance, limb lengths and planted feet.
+| Trick | What to watch |
+| --- | --- |
+| Columns | The outside pair goes straight up together, then the middle ball rises between them. |
+| Box | The red ball travels quickly from hand to hand under two vertical throws. |
+| Three-ball flash | Three high throws give Nico time to clap before the first ball lands. |
+| Reverse cascade | Both hands throw from the outside and catch near the centre. |
+| Half shower | One hand throws over the top and the other sends its ball underneath. |
+| Tennis | The same red ball repeatedly passes over the others in alternating directions. |
+
+Kimodo supplies hip and shoulder motion over six hand cycles with both feet planted. In `src/juggle.ts`, each coloured ball has its own catch and release times. Each throw follows a parabola to the next catch. The hand and held ball share a target, and arm IK adapts the reach. Nico tracks the top of the pattern and lifts his chin for the flash. All three balls share a single instanced mesh.
+
+Press **Space** to pause and **.** to step through a catch. `tests/juggle.mjs` checks the shuffle, continuity between tricks, gravity, contacts, ball clearance, the airborne clap, limb lengths and planted feet.
 
 ## Faces and hair
 
