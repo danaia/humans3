@@ -9,6 +9,7 @@ const otherCuts = [
   'bob', 'waves', 'curls', 'lob', 'waves', 'fade', 'bun', 'crop',
   'curls', 'sweep', 'quiff', 'waves', 'fade', 'sweep', 'curls', 'ponytail', 'sweep',
   'chignon', 'fade', 'sweep', 'long', 'lob', 'crop', 'quiff', 'curls', 'crop',
+  'waves', 'quiff',
 ] as const
 export const cuts = {
   crop: 'Crop', fade: 'Tapered coils', curls: 'Curls', sweep: 'Side sweep', quiff: 'Quiff',
@@ -163,6 +164,14 @@ export function shapeGroom(p: Person, data: Models, fit: ReturnType<typeof dimen
           const back = smooth(.01, -.065, v.z) * smooth(-.042, -.14, v.y)
           v.z -= back * .024 * scale
           v.y += back * .017 * scale
+          if (p.couple && cut === 'waves') {
+            // Sweep the side sections over the ear and let long, uneven
+            // locks fall behind the shoulders as she raises her chin.
+            const ends = smooth(.06, -.16, height)
+            v.x += scale * sign * ends * .009
+            v.z -= scale * ends * (.072 + .048 * t)
+            v.y -= scale * t ** 2 * (.108 + .024 * bundle)
+          }
         } else {
           const quiff = cut === 'quiff'
           const length = (.46 + .47 * crown) * volume
@@ -186,6 +195,16 @@ export function shapeGroom(p: Person, data: Models, fit: ReturnType<typeof dimen
     if (loose || pinned) {
       for (let j = 1; j < nodes - 1; j++) {
         points[j].multiplyScalar(.6).addScaledVector(points[j - 1], .2).addScaledVector(points[j + 1], .2)
+      }
+    }
+    if (p.couple && cut === 'waves') {
+      // Align the bends across locks by height, including the shorter fringe.
+      for (let j = 1; j < nodes; j++) {
+        const v = points[j]
+        const fall = smooth(.09, -.067, v.y / scale) * smooth(0, 3, j)
+        const wave = 46 * v.y / scale + .7 * bundle + 5 * z
+        v.x += scale * sign * fall * (.009 + .015 * sin(wave))
+        v.z += scale * fall * (.021 * cos(wave) - .023)
       }
     }
     // Keep alternate styles tucked beneath the hood when the hair menu

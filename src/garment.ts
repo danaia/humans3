@@ -42,7 +42,7 @@ export function sleeve(
   // A short cuff leaves room for the elbow to fold up to the ear.
   const puff = p.topStyle === 'blouse'
   const short = puff || p.topStyle === 'tee'
-  const cutLength = short ? (puff ? 0.32 : 0.39) : p.topStyle === 'field' ? 0.72 : 0.965
+  const cutLength = short ? (puff ? 0.32 : 0.39) : p.topStyle === 'field' && !p.couple ? 0.72 : 0.965
   const cuff = cutLength * length
   const cut = Math.min(cuff - 0.014 * size, (puff ? 0.112 : 0.165) * size)
   const flesh = [
@@ -54,7 +54,7 @@ export function sleeve(
     [0.96, 0.024, 0.029],
     [1.04, 0.022, 0.027],
   ]
-  const paddedEase = p.padded ? 0.024 : short ? 0.016 : 0.012
+  const paddedEase = p.padded || (p.couple && p.feminine) ? 0.024 : short ? 0.016 : 0.012
   const widths = (distance: number, cloth: boolean) => {
     const [, w, d] = curve(flesh, distance / length)
     const ease = cloth ? (paddedEase + (puff ? 0.027 : 0)) * p.fit : 0
@@ -69,8 +69,8 @@ export function sleeve(
       bind: [above ? upper : lower, elbow, smooth(0.085 * size, 0, abs(arm - distance))],
     }
   }
-  // A turned wrist exposes the end of the forearm beside the phone.
-  s.surface(24, 20, (a, i) => {
+  // The couple’s sculpted wrists already extend inside the cuffs.
+  if (!p.couple) s.surface(24, 20, (a, i) => {
     const cap = (Math.max(0, 4 - i) * pi) / 8
     const y = mix(length, cuff - 0.03, Math.max(0, i - 4) / 16) + 0.024 * size * sin(cap)
     const [w, d] = widths(y, false)

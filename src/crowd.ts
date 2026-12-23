@@ -1,6 +1,7 @@
 import { departure, finish, smokerStation, stamp, support } from './smoke'
 import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
+import { embrace, partnerPlace } from './couple'
 import { stage, audiencePlace, sitting, cues, applause } from './audience'
 import { Routine } from './juggle'
 import { jogCourse, jogSteer, nextRoute } from './jog'
@@ -140,6 +141,11 @@ export function population(seed: number) {
   }
   const smoker = identity(61526, 5, 0, 42)
   crowd.push(new Walker(smoker, crowd.length))
+  const woman = new Walker(identity(69702, 7, 1, crowd.length), crowd.length)
+  const man = new Walker(identity(69084, 2, 1, crowd.length + 1), crowd.length + 1)
+  woman.partner = man
+  man.partner = woman
+  crowd.push(woman, man)
   return crowd
 }
 
@@ -183,8 +189,9 @@ export class Walker {
   private smokeStart = 0
   get smokerTime() { return this.time - this.smokeStart }
   station: (typeof sidewalk)[number] | undefined
+  partner?: Walker
   get reader() {
-    return !!this.station && !this.p.juggler && !this.p.age && !this.p.smoker
+    return !!this.station && !this.p.couple && !this.p.juggler && !this.p.age && !this.p.smoker
   }
   handStyle: HandStyle = 'Natural'
   strap = 0
@@ -270,7 +277,7 @@ export class Walker {
     this.attention = new Attention(p)
     this.target = { ...p }
     if (p.juggler) this.routine = new Routine(p.scale, rhythmSeed)
-    this.station = p.smoker ? smokerStation : p.juggler ? stage : p.age ? audiencePlace(p.age) : sidewalk[id - starts.length]
+    this.station = p.couple ? partnerPlace(p) : p.smoker ? smokerStation : p.juggler ? stage : p.age ? audiencePlace(p.age) : sidewalk[id - starts.length]
     // Opposing directions on the back crosswalk keep the callers
     // independent of the two companions and the main crossing.
     const [axis, dir, start, lane] = callSide
@@ -392,7 +399,7 @@ export class Walker {
     const angle = yaw + steer + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
     if (p.runner) print.addScaledVector(across(yaw), lead * sin(steer))
     print.addScaledVector(across(yaw), width * 0.5 * side)
-    const stagger = p.age ? .024 * p.scale : p.juggler ? .03 : (p.phase < 0.5 ? 1 : -1) * (0.027 + 0.065 * (1 - p.patience))
+    const stagger = p.couple ? .034 : p.age ? .024 * p.scale : p.juggler ? .03 : (p.phase < 0.5 ? 1 : -1) * (0.027 + 0.065 * (1 - p.patience))
     print.addScaledVector(forward(yaw), side * stagger * (1 - swing) ** 2)
     if (from && move > 0) {
       const normal = across((from.angle + angle) * 0.5)
@@ -518,6 +525,7 @@ export class Walker {
     )
   }
   get status() {
+    if (this.partner) return embrace(this.time).kiss > .94 ? 'Kissing' : 'Hugging'
     if (this.dialogue) return this.dialogue.speaking > 0.1 ? 'Talking' : 'Listening'
     if (this.p.age) {
       if (this.speed) return 'Walking over'

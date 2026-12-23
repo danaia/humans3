@@ -72,6 +72,8 @@ const roles: Look[] = [
   ['field', 'tailored', '#a39a7a', '#414031'],
   ['tee', 'jeans', '#638981', '#252c39'],
   ['hoodie', 'jeans', '#414247', '#40536a'], // Smoker
+  ['mock', 'jeans', '#f4e6d4', '#3b4350'],
+  ['field', 'jeans', '#3a403c', '#2a3038'],
 ]
 
 export function outfitFor(feminine: boolean, outfit: number) {
@@ -79,6 +81,6 @@ export function outfitFor(feminine: boolean, outfit: number) {
   const [topStyle, bottom, shirt, pants] = looks[outfit] ?? roles[outfit - looks.length]
   const jacket = topStyle === 'field' || topStyle === 'suit'
   const padded = topStyle === 'puffer' || topStyle === 'hoodie' || topStyle === 'zip'
-  const tucked = topStyle === 'mock' || topStyle === 'blouse'
+  const tucked = (topStyle === 'mock' && outfit !== 43) || topStyle === 'blouse'
   return { topStyle, bottom, shirt, pants, jacket, padded, tucked }
 }

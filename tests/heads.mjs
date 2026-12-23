@@ -30,7 +30,7 @@ const ratios = []
 let attachments = 0
 for (const seed of [1, 3]) {
   const crowd = population(seed)
-  assert.equal(crowd.length, 43)
+  assert.equal(crowd.length, 45)
   assert.equal(crowd.filter(w => w.p.smoker).length, 1)
   assert.deepEqual(crowd.slice(25, 31).map(w => w.p.face), [8, 9, 10, 11, 12, 13])
   assert.ok(crowd.slice(25, 31).every(w => !w.station && w.speed > 0))
@@ -81,6 +81,15 @@ for (const seed of [1, 3]) {
         const weights = head.mesh.morphTargetInfluences
         assert(Math.abs(weights[1] - pucker) < 1e-6 && weights[2] === inhale)
       }
+    } else if (p.couple) {
+      for (const time of [2.3, 7.95]) {
+        head.update({ ...frame, time })
+        const [lid, lips] = head.mesh.morphTargetInfluences
+        assert.equal(lid, 1)
+        assert.equal(lips, 1)
+      }
+      head.update(frame)
+      assert.equal(head.mesh.morphTargetInfluences[1], 0)
     } else assert.equal(head.mesh.morphTargetInfluences.length, 1)
     let open = 1,
       closed = 0

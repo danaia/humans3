@@ -1,4 +1,5 @@
 import { lipContact } from './smoke'
+import { embraceHand } from './embraceHands'
 import { smokingGrip } from './smokingGrip'
 import * as T from 'three'
 import { chin, crown, mix, smooth, type Person } from './identity'
@@ -268,6 +269,13 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number, 
     s.set(lower, elbow, foreQ)
     s.set(bend, elbow, upperQ.clone().slerp(foreQ, 0.5))
     s.set(hand, wrist, handQ)
+  }
+  if (p.couple) {
+    const fingers = embraceHand(s, hand, palm, p, side, skin)
+    return (pose: Pose, i: number) => {
+      updateArm(pose, i)
+      fingers(pose, i)
+    }
   }
   if (p.smoker && side < 0) {
     const fingers = smokingGrip(s, hand, palm, k, skin)

@@ -32,7 +32,7 @@ import {
   Footprints,
   X,
 } from 'lucide'
-import { clamp, smooth, styles } from './identity'
+import { clamp, mix, smooth, styles } from './identity'
 import { Walker, pi } from './walk'
 import { actions, closePass, population, handStyles, walkAround } from './crowd'
 import { cuts, type Cut } from './hairStyles'
@@ -247,7 +247,7 @@ async function start() {
       const walker = walkers[follow]
       const p = walker.target
       const reader = walker.reader
-      const role = p.age === 9 ? 'Mia, 9' : p.age === 4 ? 'Leo, 4' : p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.kai ? 'Kai' : p.smoker ? 'Smoker' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
+      const role = walker.partner ? 'Couple' : p.age === 9 ? 'Mia, 9' : p.age === 4 ? 'Leo, 4' : p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.kai ? 'Kai' : p.smoker ? 'Smoker' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
       if (role) showGait(false)
       const label = el('walker') as HTMLButtonElement
       label.disabled = !!role
@@ -349,6 +349,11 @@ async function start() {
         if (name === 'Sidewalk' || name === 'Follow') angle = walkers[id].station?.seated ? -0.65 : 0.74
       }
     }
+    if (walkers[id]?.partner && (name === 'Follow' || name === 'Portrait' || name === 'Side view')) {
+      angle = (walkers[id].p.feminine ? -1 : 1) * (pi / 2) + (name === 'Follow' ? .105 : 0)
+      pitch = .136
+      distance = name === 'Portrait' ? 1.15 : name === 'Follow' ? 2.16 : 4.21
+    }
     el('camera').querySelector('span')!.textContent = name
     displayPerson()
     dirty = true
@@ -385,7 +390,7 @@ async function start() {
     const target = w?.center
     const factor = snap ? 1 : 1 - Math.exp(-dt * 9)
     const goal = target ? target.pos : new T.Vector3()
-    const pair = mode === 'Follow' ? w?.companion : null
+    const pair = w?.partner ?? (mode === 'Follow' ? w?.companion : null)
     const interaction = pair ?? w?.peer ?? (w?.avoiding?.action ? w.avoiding : null)
     if (pair) {
       goal.lerp(pair.center.pos, 0.5)
@@ -445,6 +450,8 @@ async function start() {
     if (phone) {
       goal.copy(phone.position)
       goal.y -= 0.014 * phone.scale
+    } else if (w?.partner) {
+      goal.y = mix(.84, 1.51, close)
     } else if (close) {
       goal.lerp(actors[follow].head, close)
       goal.y -= close * Math.min(0.05, distance * 0.045) * w.p.scale
@@ -490,7 +497,7 @@ async function start() {
       if (i !== follow) actor.update(skeleton && follow < 0)
       // Fade intervening pedestrians without altering their paths or poses.
       let opacity = 1
-      if (w && i !== follow && !(show && walker.p.age && close < .5) && (walker !== interaction || close > 0.5)) {
+      if (w && i !== follow && walker !== w.partner && !(show && walker.p.age && close < .5) && (walker !== interaction || close > 0.5)) {
         center.y = look.y
         const offset = center.sub(camera.position)
         const depth = offset.dot(line)
@@ -605,10 +612,12 @@ async function start() {
   menu(
     'camera',
     'views',
-    ['Street view', 'Overhead', 'Kai', 'Smoker', 'Walking frame', 'Juggler', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
+    ['Street view', 'Overhead', 'Couple', 'Kai', 'Smoker', 'Walking frame', 'Juggler', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
     () => mode,
     (name) => {
-      if (name === 'Juggler') {
+      if (name === 'Couple') {
+        view('Follow', walkers.findIndex(w => w.partner))
+      } else if (name === 'Juggler') {
         view('Follow', walkers.findIndex(w => w.p.juggler))
       } else if (name === 'Smoker') {
         view('Follow', walkers.findIndex(w => w.p.smoker))

@@ -375,7 +375,8 @@ for (const seed of [1, 4, 7, 12, 18]) {
         const a = frames[i],
           b = frames[j]
         const space = a.pos.distanceTo(b.pos)
-        if (space > 1.7) continue
+        // Only the two partners intentionally share personal space.
+        if (space > 1.7 || crowd[i].partner === crowd[j]) continue
         const bothChildren = crowd[i].p.age && crowd[j].p.age
         if (!bothChildren) closest = Math.min(closest, space)
         // Close passes depend on both builds. Check their actual personal
@@ -404,6 +405,48 @@ for (const seed of [1, 4, 7, 12, 18]) {
 console.log({ closest, shoeGap, longestWait, passes, glanced })
 if (closest < 0.6 || closest > 0.73 || shoeGap < 0.14 || longestWait > 8 || passes < 25 || glanced < 25)
   throw Error('Crowd spacing, yielding or awareness regression')
+
+// Sample both directions of the kiss and the return to the hug. The two
+// partners intentionally get closer than strangers on the crossing.
+const partners = population(1).filter(w => w.partner)
+if (partners.length !== 2 || partners[0].partner !== partners[1] || partners[1].partner !== partners[0])
+  throw Error('Missing sidewalk couple')
+const feet = partners.map(w => pose(w).limbs.map(l => l.foot.ankle.clone()))
+let lowestWrist = Infinity, highestWrist = -Infinity
+let kisses = 0
+let touching = false
+for (let i = 0; i <= 12 * 60; i++) {
+  const frames = partners.map((w, j) => {
+    if (i) w.tick(1 / 60, partners)
+    const a = pose(w)
+    for (const [k, limb] of a.limbs.entries()) {
+      if (limb.foot.ankle.distanceTo(feet[j][k]) > 1e-5) throw Error('Foot slid during embrace')
+      if (Math.abs(limb.shoulder.distanceTo(limb.elbow) - w.p.arm) > 1e-5 ||
+          Math.abs(limb.elbow.distanceTo(limb.wrist) - w.p.forearm) > 1e-5)
+        throw Error('Arm stretched during embrace')
+    }
+    return a
+  })
+  const [a, b] = frames
+  const wrap = a.limbs[1]
+  const waist = wrap.wrist.clone().sub(b.pelvis).applyQuaternion(b.pelvisQ.clone().invert())
+  if (waist.y < .14 || waist.y > .235 || waist.z > -.025 || waist.x > -.1 ||
+      wrap.elbow.y > b.limbs[0].elbow.y - .09 || a.limbs[0].wrist.y < b.chest.y - .065)
+    throw Error('Expected left arm under his arm at the waist and right hand on his shoulder')
+  lowestWrist = Math.min(lowestWrist, waist.y)
+  highestWrist = Math.max(highestWrist, waist.y)
+  if (a.chest.distanceTo(b.chest) < .25 || a.head.distanceTo(b.head) < .2)
+    throw Error('Partners overlapped')
+  for (const [j, arm] of a.limbs.entries())
+    if (arm.elbow.distanceTo(b.limbs[1 - j].elbow) < .13) throw Error('Elbows collided')
+  const left = new V(0, -.053, .103).applyQuaternion(a.headQ).add(a.head)
+  const right = new V(0, -.056, .108).applyQuaternion(b.headQ).add(b.head)
+  const contact = left.distanceTo(right) < .006
+  if (contact && !touching) kisses++
+  touching = contact
+}
+if (kisses !== 2 || touching) throw Error('Expected two kisses separated by a hug')
+if (highestWrist - lowestWrist < .025) throw Error('Missing hand movement along the waist')
 
 // Follow the companions across two simultaneous fades and resets.
 const pair = population(1).filter((w) => w.companion)

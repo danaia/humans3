@@ -2,6 +2,7 @@ import { cigaretteGrip, departure, droppedCentre, finish, smokerPose, stamp, sup
 import { Vector3 as V, Quaternion as Q, Euler } from 'three'
 import { clamp, drift, mix, smooth } from './identity'
 import type { Sample } from './motion'
+import { poseCouple } from './couple'
 import { spectator } from './audience'
 import { jogArm } from './jog'
 import { Walker } from './crowd'
@@ -180,6 +181,12 @@ function footPose(w: Walker, side: number, motion: Sample) {
 }
 
 export function pose(w: Walker) {
+  const frame = basePose(w)
+  if (w.partner) poseCouple(frame, w.p, w.partner.p)
+  return frame
+}
+
+function basePose(w: Walker) {
   const { p, time: t, phase: u, now, next, prev } = w
   const center = w.center
   const smoke = p.smoker && w.station ? smokerPose(w.smokerTime) : undefined
@@ -723,4 +730,4 @@ export function pose(w: Walker) {
     limbs,
   }
 }
-export type Pose = ReturnType<typeof pose>
+export type Pose = ReturnType<typeof basePose>

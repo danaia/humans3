@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { chin, clamp, crown, drift, mix, noise, seededRandom, smooth, type Person } from './identity'
+import { embrace } from './couple'
 import { groom } from './hair'
 import { indexLevels, installLevels } from './lod'
 import type { Pose } from './walk'
@@ -92,7 +93,7 @@ export function unpack(buffer: ArrayBuffer) {
     offset += delta.byteLength
     return delta
   })
-  // The smoker alone uses the studio's blended funnel and pucker.
+  // For close lip contact use the studio's blended funnel and pucker.
   const pucker = new Int8Array(buffer, offset, 3 * vertices)
   offset += pucker.byteLength
   if (offset !== buffer.byteLength) throw Error('Unexpected portrait data')
@@ -289,7 +290,7 @@ vec3 complexion(){
 // Add relative targets alongside the blink, keeping the standard expression
 // shader within the WebGL vertex attribute budget. Recalculate the lighting
 // of the lips and cheeks once on this fitted head.
-function smokingTargets(geo: T.BufferGeometry, data: Models, fit: ReturnType<typeof dimensions>) {
+function lipTargets(geo: T.BufferGeometry, data: Models, fit: ReturnType<typeof dimensions>, closed: boolean) {
   const { sx, sy, sz } = fit
   const rest = geo.getAttribute('position')
   const normal = geo.getAttribute('normal')
@@ -298,7 +299,7 @@ function smokingTargets(geo: T.BufferGeometry, data: Models, fit: ReturnType<typ
   for (let i = 0; i < data.skinCount; i++) {
     const j = 3 * i
     lips[j] = data.pucker[j] * 10 * sx
-    lips[j + 1] = data.pucker[j + 1] * 10 * sy
+    lips[j + 1] = closed ? 0 : data.pucker[j + 1] * 10 * sy
     lips[j + 2] = data.pucker[j + 2] * 10 * sz
     // Draw in the soft area below each cheekbone, clear of the jaw and lips.
     const x = rest.getX(i), y = rest.getY(i), z = rest.getZ(i)
@@ -437,7 +438,7 @@ export function portrait(p: Person, atlas: Atlas) {
   geo.morphAttributes.position = [new T.BufferAttribute(delta, 3)]
   geo.morphTargetsRelative = true
   geo.computeVertexNormals()
-  if (p.smoker) smokingTargets(geo, data, fit)
+  if (p.smoker || p.couple) lipTargets(geo, data, fit, p.couple)
   const aim = new T.Vector3()
   const expression = new T.Vector4(0, 0, 0, 0)
   const jawBias = new T.Vector2()
@@ -525,7 +526,11 @@ export function portrait(p: Person, atlas: Atlas) {
     aim.y = clamp(aim.y, -0.61, 0.5)
     const lid = clamp(hood - 0.19 * aim.y + 0.045 * a.reading, 0, 0.4)
     mesh.morphTargetInfluences![0] = mix(lid, 1, blink)
-    if (p.smoker) {
+    if (p.couple) {
+      const { kiss, eyes } = embrace(t)
+      mesh.morphTargetInfluences![0] = Math.max(mesh.morphTargetInfluences![0], eyes)
+      mesh.morphTargetInfluences![1] = smooth(.16, .87, kiss)
+    } else if (p.smoker) {
       mesh.morphTargetInfluences![1] = a.smoke?.pucker ?? 0
       mesh.morphTargetInfluences![2] = a.smoke?.inhale ?? 0
     }

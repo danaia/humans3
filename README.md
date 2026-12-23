@@ -1,6 +1,6 @@
 # Stride
 
-Thirty-five walkers and an older man using a walking frame share a city block with a street juggler, two children watching him and three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Thirty-five walkers and an older man using a walking frame share a city block with a street juggler, two children watching him, three phone readers, a smoker and a couple embracing outside the café. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -38,7 +38,8 @@ Click the speaker or press **M** to turn on the street ambience. Sound starts mu
 
 ## Follow a walk
 
-- Click a person to follow them. The left and right arrows cycle through all 42 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–42. Esc returns to the street.
+- Click a person to follow them. The left and right arrows cycle through all 45 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–45. Esc returns to the street.
+- Choose **Couple** in the camera menu to follow the woman and man outside the café, people **44** and **45**. They smile and lean in for two kisses during a 12-second embrace. **Portrait** frames both faces and **Side view** shows the full pose.
 - Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. His label names the current trick. Try **Front view** for the patterns or **Side view** to watch his wrists cushion the catches. Press **R** to replay the show with a new crowd and routine.
 - From the juggler view press **→** once to follow Mia, age nine, and again for Leo, age four. Mia walks up first. Leo follows her and sits beside her.
 - Press **W** or choose **Walking frame** in the camera menu to follow Arthur, person **31**. Side view shows his uneven steps and how he leans on the grips. Press **R** to vary his rhythm with the next crowd.
