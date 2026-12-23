@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import { clamp, mix, smooth } from './identity'
+import { frontAxle } from './rollator'
 import type { Walker } from './crowd'
 
 // Sample the committed footfall and the continuation of each route once.
@@ -44,7 +45,12 @@ export function forecastTraffic(crowd: Walker[], time: number) {
     const plan = w.forecast
     plan.reset()
     plan.refreshAt = time + 1 / 12
-    for (let i = 0; i <= segments; i++) w.predict(i * interval, plan.path[i])
+    for (let i = 0; i <= segments; i++) {
+      w.predict(i * interval, plan.path[i])
+      // Predict the centre of the extended footprint. Hard reservations
+      // still check both the chassis and the person's body separately.
+      if (w.p.rollator) plan.path[i][w.axis] += w.dir * frontAxle * .45
+    }
   }
   for (let i = 0; i < crowd.length; i++) {
     const a = crowd[i]

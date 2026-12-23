@@ -7,7 +7,7 @@ const firstCuts = ['bun', 'fade', 'quiff', 'bob', 'waves', 'sweep', 'crop', 'pon
 const otherCuts = [
   'sweep', 'lob', 'curls', 'crop', 'long', 'quiff', 'chignon', 'sweep', 'crop',
   'bob', 'waves', 'curls', 'lob', 'waves', 'fade', 'bun', 'crop',
-  'curls', 'sweep', 'quiff', 'waves', 'fade',
+  'curls', 'sweep', 'quiff', 'waves', 'fade', 'sweep',
 ] as const
 export const cuts = {
   crop: 'Crop', fade: 'Tapered coils', curls: 'Curls', sweep: 'Side sweep', quiff: 'Quiff',
@@ -40,7 +40,7 @@ export function shapeGroom(p: Person, data: Models, fit: ReturnType<typeof dimen
   const nodes = crop ? 3 : steps
   const scale = p.headScale
   const random = seededRandom(p.seed + 830)
-  const volume = .92 + random() * .16
+  const volume = (.92 + random() * .16) * (p.rollator && cut === 'sweep' ? .6 : 1)
   const width = scale * (crop ? .0044 : coils ? .0047 : .0056)
   const center = new Vector3(0, .026, -.01).multiplyScalar(scale)
   const radii = new Vector3(.082 * sx * 1e5, .105 * scale, .096 * scale)

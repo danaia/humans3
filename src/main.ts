@@ -223,7 +223,7 @@ async function start() {
       const walker = walkers[follow]
       const p = walker.target
       const reader = !!walker.station
-      const role = p.runner ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
+      const role = p.rollator ? 'Arthur' : p.runner ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
       if (role) showGait(false)
       const label = el('walker') as HTMLButtonElement
       label.disabled = !!role
@@ -284,6 +284,10 @@ async function start() {
       pitch = 0.054
       angle = name === 'Front view' ? 0 : name === 'Rear view' ? pi : name === 'Side view' ? -pi / 2 : -1.08
       distance = fullBodyDistance(walkers[id])
+      if (walkers[id].p.rollator && name === 'Follow') {
+        angle = 1.05
+        pitch = .135
+      }
       if (walkers[id].p.runner && name === 'Follow') {
         angle = -.95
         pitch = .11
@@ -348,6 +352,10 @@ async function start() {
         toward,
         Math.min(0.34, 0.62 / toward.length()) * clamp((w.gap(interaction) + 1) / 1.2),
       )
+    }
+    if (w?.p.rollator && target) {
+      goal.x += Math.sin(target.yaw) * .27
+      goal.z += Math.cos(target.yaw) * .27
     }
     const height = w ? Math.max(w.p.height, pair?.p.height ?? 0) : 1.75
     goal.y = w ? height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
@@ -480,10 +488,12 @@ async function start() {
   menu(
     'camera',
     'views',
-    ['Street view', 'Overhead', 'Jogger', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
+    ['Street view', 'Overhead', 'Jogger', 'Walking frame', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
     () => mode,
     (name) => {
-      if (name === 'Jogger') {
+      if (name === 'Walking frame') {
+        view('Follow', walkers.findIndex(w => w.p.rollator))
+      } else if (name === 'Jogger') {
         view('Follow', walkers.findIndex(w => w.p.runner))
       } else if (name === 'Phone view') {
         view(name, walkers[follow]?.station ? follow : walkers.findIndex((w) => w.station))
@@ -542,7 +552,7 @@ async function start() {
     if (key === 'around') return walkAround(walkers, follow)
     const selected = walkers[follow]
     const subject =
-      selected && !selected.p.runner && !selected.station && !selected.dialogue
+      selected && !selected.p.rollator && !selected.p.runner && !selected.station && !selected.dialogue
         ? selected
         : (walkers.find((w) => w.canStop && !w.action && !w.peer && Math.abs(w.now.d) < 3.4) ??
           walkers[0])
@@ -636,6 +646,7 @@ async function start() {
     else if (key === 'f') el('expand').click()
     else if (key === '?') dialog.showModal()
     else if (key === 'arrowright' || key === 'arrowleft') changePerson(key === 'arrowright' ? 1 : -1)
+    else if (key === 'w') view('Follow', walkers.findIndex(w => w.p.rollator))
     else if (key === 'j') view('Follow', walkers.findIndex(w => w.p.runner))
     else if (key === '0') view('Portrait', walkers.findIndex(w => w.p.face === 8))
     else if (/^[1-9]$/.test(key)) select(+key - 1)

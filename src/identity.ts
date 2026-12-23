@@ -72,6 +72,7 @@ const accessories = [
   ['#e3d8c9', '#201717'],
   ['#543125', '#8a442c'],
   ['#ffedce', '#1b1413'],
+  ['#47342a', '#d9d1c6'],
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -99,7 +100,11 @@ function traits(seed: number) {
 export function identity(seed: number, face: number, style: number, outfit = face) {
   const rand = seededRandom(seed)
   const runner = face === 12
-  const character = runner ? {
+  const rollator = face === 13
+  const character = rollator ? {
+    build: 'Lean' as const, mass: -.24, athletic: 0, patience: .91, attention: .78,
+    agility: .18, favor: .034, temperament: 'Easygoing',
+  } : runner ? {
     build: 'Athletic' as const, mass: -.18, athletic: 1, patience: .44, attention: .94,
     agility: .96, favor: 0, temperament: 'Focused',
   } : traits(seed)
@@ -112,7 +117,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     (v, i) => mix(v, other[i], blend) * vary(0.94, 1.06),
   )
   const feminine = [0, 3, 4, 7, 8, 11].includes(face)
-  const height = runner ? 1.8 : feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
+  const height = rollator ? 1.72 : runner ? 1.8 : feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
   const scale = height / 1.75
   const legs = height * vary(0.476, 0.499)
   const thigh = legs * vary(0.502, 0.524)
@@ -149,6 +154,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   return {
     ...character,
     runner,
+    rollator,
     seed,
     face,
     outfit,
@@ -184,21 +190,21 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     forearm,
     trunk,
     foot,
-    cadence: runner ? 158 : clamp(cadence * pace, 80, 144),
-    step: runner ? .8 : legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
-    width: runner ? .105 : width + 0.041 * mass + 0.015,
+    cadence: rollator ? 70 : runner ? 158 : clamp(cadence * pace, 80, 144),
+    step: rollator ? .32 : runner ? .8 : legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
+    width: rollator ? .168 : runner ? .105 : width + 0.041 * mass + 0.015,
     shift: shift * (1 + 0.14 * mass - 0.11 * athletic),
     twist: twist * (1 + 0.32 * (agility - 0.5)),
     swing,
     flex,
     lean: lean + 0.027 * mass + 0.015 * athletic,
-    lift: lift * (1 + (agility - 0.5) * 0.16),
-    rise: rise * (1 - mass * 0.1),
-    support: support * (1 + 0.17 * mass - athletic * 0.05),
+    lift: rollator ? .48 : lift * (1 + (agility - 0.5) * 0.16),
+    rise: rollator ? .021 : rise * (1 - mass * 0.1),
+    support: rollator ? .29 : support * (1 + 0.17 * mass - athletic * 0.05),
     out: runner ? .052 : vary(0.026, 0.17),
     asym: vary(-0.089, 0.089),
     roll: vary(0.033, 0.069),
-    gaze: runner ? .048 : vary(-0.048, 0.095),
+    gaze: rollator ? .19 : runner ? .048 : vary(-0.048, 0.095),
     lag: vary(0.06, 0.28),
     bend: vary(0.012, 0.077),
     fit: vary(0.91, 1.12),

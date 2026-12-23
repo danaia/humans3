@@ -1,6 +1,7 @@
 import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
 import { jogCourse, jogSteer, nextRoute } from './jog'
+import { frameReach, frontAxle, supportedStep } from './rollator'
 import { Motion } from './motion'
 import { Forecast, forecastTraffic } from './traffic'
 import { Attention, type Passer } from './attention'
@@ -112,6 +113,8 @@ export function population(seed: number) {
   // Keep the same build and face when regenerating the crowd.
   kai.seed ^= Math.imul(seed, 0x75191)
   crowd.push(new Walker(kai, crowd.length, 0, 0, ['x', 1, -5.55, -1.87]))
+  const arthur = identity(83031, 13, 5, crowd.length)
+  crowd.push(new Walker(arthur, crowd.length, 0, 0, ['x', 1, 2.7, 2.98], seed * 7213))
   return crowd
 }
 
@@ -220,6 +223,7 @@ export class Walker {
     readonly pairSide = 0,
     readonly callSide: -1 | 0 | 1 = 0,
     route = starts[id],
+    private readonly rhythmSeed = p.seed,
   ) {
     if (pairSide) p.cadence = (pairSide > 0 ? 111 : 104) + 4 * (p.phase - 0.5)
     this.original = p.style
@@ -236,7 +240,7 @@ export class Walker {
     this.axis = axis
     this.jogTarget = this.lane = lane
     this.dir = dir
-    this.clearance = Math.max(
+    this.clearance = p.rollator ? .37 : Math.max(
       0.301,
       0.312 + (p.shoulder - 0.18) * 0.72 + 0.014 * p.mass + (p.bag ? 0.014 : 0),
     )
@@ -260,17 +264,19 @@ export class Walker {
       this.pace = this.momentum = this.next.move
       return
     }
-    const off = lane + 0.38 * (p.phase - 0.5)
-    const d = (n: number) => dir * start + (n - this.phase) * p.step
+    const off = p.rollator ? lane : lane + 0.38 * (p.phase - 0.5)
     const side = id % 2 === 0 ? -1 : 1
+    const length = p.rollator ? supportedStep(p, this.rhythmSeed, 0, side).stride : p.step
+    const d = (n: number) => dir * start + (n - this.phase) * length
     this.prev = this.plan(d(-1), off, 1, -side, -1)
     this.now = this.plan(d(0), off, 1, side, 0, this.prev)
     this.next = this.plan(d(1), off, 1, -side, 1, this.now)
     this.pace = this.momentum = this.next.move
-    this.nextEvent = callSide || p.runner ? Infinity : id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
+    this.nextEvent = callSide || p.runner || p.rollator ? Infinity : id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
   }
   private stepTime(side: number, n: number) {
     const p = this.p
+    if (p.rollator) return supportedStep(p, this.rhythmSeed, n, side).duration
     return (60 / p.cadence) * (1 + 0.038 * drift(0.42 * n, p.seed + 3) + side * (p.asym * 0.28 + p.favor))
   }
 
@@ -366,7 +372,9 @@ export class Walker {
     const coast = decay * (1 - Math.exp(-t / decay))
     out.addScaledVector(next.velocity, coast)
     if (!this.action) {
-      const cruise = this.companion ? 1.1 : p.step * p.cadence / 60
+      const cruise = p.rollator
+        ? supportedStep(p, this.rhythmSeed, this.count + 1, next.side).stride / next.duration
+        : this.companion ? 1.1 : p.step * p.cadence / 60
       // The tangent already includes this step's pace. Estimate the
       // remaining burst at the midpoint of the uncommitted interval.
       const extra = this.passBoost ? this.boostAt(this.count - this.burstAt + 1 + t * p.cadence / 120) : 0
@@ -394,11 +402,13 @@ export class Walker {
     if (this.action) return this.actionTime < 0 ? 'Slowing down' : actions[this.action]
     if (this.peer) return 'Close pass'
     if (this.speed < 0.15) return 'Yielding'
+    if (this.p.rollator) return 'Walking frame'
     if (this.p.runner) return this.speed < 1.3 ? 'Easing off' : 'Jogging'
     if (this.passing) return 'Passing'
     return 'Walking'
   }
   request(action: Action) {
+    if (this.p.rollator) return
     this.endPass()
     if (this.actionTime >= 0 || !this.canStop) this.pending = action
     else this.action = action
@@ -420,13 +430,14 @@ export class Walker {
   get edgeDistance() {
     if (this.station) return Infinity
     const d = this.companion ? this.pairDistance(this.time) : this.center.pos[this.axis]
-    return ends[this.axis] - Math.abs(d)
+    const nose = this.p.rollator && d * this.dir > 0 ? frameReach : 0
+    return ends[this.axis] - Math.abs(d) - nose
   }
   get opacity() {
     return smooth(0.12, fadeLength, this.edgeDistance)
   }
   get canStop() {
-    if (this.p.runner || this.station || this.dialogue || this.opacity < 1) return false
+    if (this.p.rollator || this.p.runner || this.station || this.dialogue || this.opacity < 1) return false
     // A stopped phone reader must leave both transverse paths open.
     if (this.axis === 'z' && Math.abs(this.next.pos.z + this.dir * 0.5 - pairLane) < 1.85) return false
     return this.next.d < ends[this.axis] - fadeLength - 0.75
@@ -436,9 +447,10 @@ export class Walker {
   // Invisible walkers keep their gait, stride phase, identity and event clock.
   private recycle(others: Walker[]) {
     const end = ends[this.axis]
-    if (this.next.d < end - 0.2) return
+    const exit = this.p.rollator ? end - frameReach : end
+    if (this.next.d < exit - 0.2) return
     const d = this.companion ? this.pairDistance(this.time) : this.center.pos[this.axis] * this.dir
-    if (d < end) return
+    if (d < exit) return
     if (!this.p.runner && this.axis === 'x' && !this.dialogue) {
       // Don't reappear directly in the path of the outgoing jogger.
       // Stay beyond the fade until his committed step clears the entrance.
@@ -462,7 +474,7 @@ export class Walker {
     }
     // Rejoin the original lane. If another walker just entered, begin a
     // little farther back behind the facade, leaving a stride of headway.
-    let start = this.companion ? d - 2 * end : Math.min(d - 2 * end, -end + .025)
+    let start = this.companion ? d - 2 * end : Math.min(d - exit - end, -end + .025)
     const shift = this.companion ? 0 : this.lane - this.offset
     if (!this.companion) {
       for (const o of others) {
@@ -684,6 +696,12 @@ export class Walker {
         return extent * Math.max(0, sign * atContact.dot(forward(w.next.yaw))) ** 2
       }
       const clearance = this.clearance + other.clearance + 0.064 + ahead(other, 1) + ahead(this, -1)
+      // The rollator stays aligned with the lane. Reserve the front
+      // wheels as well as the body along each relative motion segment.
+      const frame = this.p.rollator ? this : other.p.rollator ? other : null
+      const extension = frame && forward(frame.heading).multiplyScalar(
+        (frame === this ? 1 : -1) * (frontAxle - .08),
+      )
       let prev = path[0].clone().sub(other.center.pos)
       // A new reach can expand someone's reserved space during a step.
       // Always permit an escape that only increases the current separation.
@@ -691,10 +709,19 @@ export class Walker {
       // The other person may still be finishing a longer stride after our
       // landing. Reserve this footprint through both ends of double support.
       if (next.pos.distanceToSquared(other.next.pos) < limit) return false
+      const frameLimit = extension ? Math.min(clearance ** 2,
+        prev.clone().add(extension).lengthSq() - 1e-8) : 0
+      if (extension && next.pos.clone().add(extension).distanceToSquared(other.next.pos) < frameLimit)
+        return false
       for (let i = 1; i < path.length; i++) {
         const t = other.phase + (duration * i) / (6 * other.now.duration)
         const relative = path[i].clone().sub(pathAt(other.now, other.next, t).pos)
         const change = relative.clone().sub(prev)
+        if (extension) {
+          const wheel = prev.clone().add(extension)
+          const t = clamp(-wheel.dot(change) / (change.lengthSq() + 1e-12))
+          if (wheel.addScaledVector(change, t).lengthSq() < frameLimit) return false
+        }
         const u = clamp(-prev.dot(change) / (change.lengthSq() + 1e-12))
         if (prev.addScaledVector(change, u).lengthSq() < limit) return false
         prev = relative
@@ -723,6 +750,21 @@ export class Walker {
 
   private navigate(nearby: Walker[]) {
     const { p, now } = this
+    if (p.rollator) {
+      // Follow a straight line on the outside of the crossing. Brake
+      // for cross traffic instead of pivoting the wheels sideways.
+      let pace = this.forecast.pace
+      for (const o of nearby) {
+        if (o.axis === this.axis || o.station) continue
+        const crossing = o.gap(this)
+        const room = this.gap(o) - frontAxle - this.clearance - o.clearance - .17
+        // Hold back while a pedestrian is approaching the wheels. Once
+        // the frame occupies the crossing, let the other person yield.
+        if (room < -.24 || crossing < -.85 || crossing > .86 + 1.7 * o.speed) continue
+        pace = Math.min(pace, clamp(room / p.step))
+      }
+      return { target: this.lane, low: this.lane, high: this.lane, pace, yielding: true }
+    }
     // Keep shoulders inside the crosswalk and away from the corner
     // lights, trees and steps. Allow a little extra room for a close pass.
     const oncoming = nearby.some(
@@ -754,6 +796,17 @@ export class Walker {
         // The later arrival shortens the approach, letting the other pass
         // ahead instead of swerving into the path of a third person.
         const cross = o.gap(this)
+        if (o.p.rollator) {
+          // The front axle reaches the intersection before its user.
+          // When it has priority, hold the crossing path outside both
+          // wheel tracks until the rear wheels have gone by.
+          const front = cross - frontAxle - this.clearance - o.clearance - .17
+          if (front < -.24 && cross > -.77 && gap > 0 && gap < 2.1) {
+            pace = Math.min(pace, clamp((gap - .94) / p.step))
+            yielding = true
+          }
+          continue
+        }
         if (gap < 0 || gap > 3.4 || cross < -0.7 || cross > 3.4) continue
         // A crossing foot needs room beyond the torso. When both could
         // reach the intersection on their next step, give priority to the
@@ -910,7 +963,7 @@ export class Walker {
     }
     const free = Math.min(1, now.move + 0.34 + 0.15 * p.agility)
     const move = Math.min(free, pace)
-    const stride =
+    const stride = p.rollator ? supportedStep(p, this.rhythmSeed, this.count, now.side).stride :
       p.step * (1 + 0.043 * drift(this.count * 0.38, p.seed + 4) + now.side * (p.asym * 0.2 + p.favor * 0.62))
     const passing = this.peer || this.passing
     const shift = p.runner ? .305 : passing ? 0.16 + 0.05 * p.agility : 0.102 + 0.039 * p.agility
@@ -928,6 +981,9 @@ export class Walker {
       const room = 0.078 + Math.max(0, now.side * planted.dot(across(now.yaw - now.steer)))
       return clamp(offset, -room, room)
     }
+    // His stride is set by the current stance, the duration at landing
+    // belongs to the opposite leg and the next footfall.
+    const landing = p.rollator ? this.count + 1 : this.count
     const candidate = (amount: number, offset: number) => {
       offset = stepSide(offset)
       const off = now.off + offset
@@ -943,7 +999,7 @@ export class Walker {
         distance = Math.max(0, distance - excess)
       }
       const power = Math.min(amount, Math.hypot(distance, offset) / stride)
-      return this.plan(d, off, settling ? 0 : power, -now.side, this.count, now)
+      return this.plan(d, off, settling ? 0 : power, -now.side, landing, now)
     }
     // Prefer the planned route, then try shorter steps or a free side.
     const options = [
@@ -969,7 +1025,7 @@ export class Walker {
     // Shorten only the upcoming step. Keep normal foot reach and
     // check the reservation at the faster arrival time. A new
     // obstruction cancels the burst before trying the ordinary options.
-    const boost = p.runner ? 0 : this.passingPace(move, course.yielding)
+    const boost = p.runner || p.rollator ? 0 : this.passingPace(move, course.yielding)
     if (boost > 0) options.unshift([move, lateral, boost])
     this.passBoost = 0
     const duration = now.duration
@@ -1028,7 +1084,7 @@ export class Walker {
     this.carry.copy(now.velocity)
     this.obstruction = stopping ? 0 : 1
     now.velocity.set(0, 0, 0)
-    this.next = this.plan(now.d, now.off, 0, -now.side, this.count)
+    this.next = this.plan(now.d, now.off, 0, -now.side, landing)
     if (stopping && now.move === 0 && this.prev.move === 0) {
       this.phase = 0
       this.actionTime = 0
@@ -1043,7 +1099,7 @@ export class Walker {
   private updateHands(blend: number) {
     const { p, handStyle: style } = this
     const natural = style === 'Natural'
-    const free = natural && !p.runner && !this.station && !this.pairSide && !this.callSide && !p.bag && !this.action
+    const free = natural && !p.rollator && !p.runner && !this.station && !this.pairSide && !this.callSide && !p.bag && !this.action
     // A pocket is a short rest for one hand. Offset each person's window
     // so they resume swinging independently, even in a synchronized crowd.
     const cycle = (this.time / (21 + 10 * p.patience) + p.phase) % 1
@@ -1168,9 +1224,14 @@ export class Walker {
       const rush = 0.65 * (1 - this.p.patience) - 0.35 * this.p.attention
       const event = droppedObject ? 'pickup' : choice < -0.43 || choice + rush > 0.22 ? 'phone' : 'look'
       // Keep the entrances clear and leave time for a complete stop in view.
-      const crowded = others.some(
-        (o) => o !== this && o.now.pos.distanceToSquared(this.now.pos) < 1.6,
-      )
+      const crowded = others.some(o => {
+        if (o === this) return false
+        if (o.now.pos.distanceToSquared(this.now.pos) < 1.6) return true
+        // Defer discretionary stops in front of an approaching frame.
+        if (!o.p.rollator) return false
+        const ahead = o.gap(this)
+        return ahead > 0 && ahead < 3.6 && Math.abs(this.next.pos.z - o.lane) < 1.28
+      })
       const busy =
         crowded ||
         !this.canStop ||
@@ -1204,7 +1265,7 @@ export function closePass(crowd: Walker[], follow: number) {
   for (const a of crowd)
     for (const b of crowd) {
       if (
-        a.p.runner || b.p.runner ||
+        a.p.rollator || b.p.rollator || a.p.runner || b.p.runner ||
         a.station ||
         b.station ||
         a.dialogue ||
@@ -1256,7 +1317,7 @@ export function walkAround(crowd: Walker[], follow: number) {
   for (const a of crowd)
     for (const b of crowd) {
       if (a === b || a.axis !== b.axis || a.lane !== b.lane || a.dir !== b.dir) continue
-      if (a.p.runner || a.station || a.companion || !b.canStop || a.peer || b.peer || a.action || b.action) continue
+      if (a.p.rollator || a.p.runner || a.station || a.companion || !b.canStop || a.peer || b.peer || a.action || b.action) continue
       const gap = a.gap(b)
       if (gap < 2.3 || gap > 6.8 || a.speed < 0.59) continue
       // Aim to draw level during the reach. The person in front finishes

@@ -167,7 +167,7 @@ export function groom(p: Person, data: Models, fit: ReturnType<typeof dimensions
     lag: { value: motion.lag },
     detail: { value: 0 },
     pigment: { value: new T.Color(p.hair) },
-    silver: { value: p.face === 9 ? 0.68 : p.face === 8 ? 0.1 : p.face === 5 ? 0.18 : 0 },
+    silver: { value: p.rollator ? .92 : p.face === 9 ? 0.68 : p.face === 8 ? 0.1 : p.face === 5 ? 0.18 : 0 },
   }
   const mat = new T.ShaderMaterial({
     vertexShader,

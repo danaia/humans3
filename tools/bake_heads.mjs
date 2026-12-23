@@ -28,6 +28,7 @@ try {
   await page.route('**/sheet.jpg', (r) => r.fulfill({ path: join(out, 'faces.jpg') }))
   await page.route('**/sheet2.jpg', (r) => r.fulfill({ path: join(out, 'faces2.jpg') }))
   await page.route('**/kai.jpg', (r) => r.fulfill({ path: join(out, 'kai.jpg') }))
+  await page.route('**/arthur.jpg', (r) => r.fulfill({ path: join(out, 'arthur.jpg') }))
   await page.goto(server.resolvedUrls.local[0] + 'fit')
   await page.addScriptTag({ path: join(root, 'node_modules/delaunator/delaunator.min.js') })
   const encoded = await page.evaluate(bake)
@@ -132,19 +133,20 @@ async function bake() {
   c.width = c.height = 720
   const ctx = c.getContext('2d', { willReadFrequently: true })
   const kai = await (await fetch('/heads/kai.json')).json()
-  for (let f = 0; f < 13; f++) {
+  for (let f = 0; f < 14; f++) {
     const runner = f === 12
-    if (runner) {
-      image.src = '/kai.jpg'
+    const single = f >= 12
+    if (single) {
+      image.src = runner ? '/kai.jpg' : '/arthur.jpg'
       await image.decode()
     }
     if (f === 8) {
       image.src = '/sheet2.jpg'
       await image.decode()
     }
-    const columns = runner ? 1 : f < 8 ? 4 : 2
-    const w = image.width / columns, h = image.height / (runner ? 1 : 2)
-    const cell = runner ? 0 : f % 8
+    const columns = single ? 1 : f < 8 ? 4 : 2
+    const w = image.width / columns, h = image.height / (single ? 1 : 2)
+    const cell = single ? 0 : f % 8
     // The original atlas crops each face very closely. Padding gives the
     // detector room for the forehead and jaw. Store UVs in the unpadded cell.
     ctx.fillStyle = '#94807a'
@@ -167,6 +169,8 @@ async function bake() {
       [72, 57, 48, 42, 60, 57, 65],
       [58, 55, 51, 51, 56, 64, 31],
       [39, 46, 57, 51, 44, 49, 36],
+      null, // Kai uses his saved studio recipe.
+      [62, 56, 42, 41, 64, 62, 82],
     ][f]
     // Reuse Kai's actual studio fit. Detection here supplies the UVs only.
     const shape = runner ? kai.values : { ...values, ...Object.fromEntries(
@@ -177,7 +181,7 @@ async function bake() {
     b.pose(
       rest,
       {
-        ...both('mouthSmile', [0.13, 0.07, 0.02, 0.09, 0.16, 0.035, 0.06, 0.1, 0.12, 0.04, 0.065, 0.11, 0.035][f]),
+        ...both('mouthSmile', [0.13, 0.07, 0.02, 0.09, 0.16, 0.035, 0.06, 0.1, 0.12, 0.04, 0.065, 0.11, 0.035, 0.07][f]),
         ...both('eyeSquint', 0.15),
         ...both('eyeBlink', 0.11 + (shape.hood - 45) * 0.003),
       },

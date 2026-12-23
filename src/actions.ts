@@ -1,6 +1,7 @@
 import { Vector3 as V, Quaternion as Q, Plane } from 'three'
 import type { Walker } from './crowd'
 import { clamp, mix, smooth, noise, type Person } from './identity'
+import { grip } from './rollator'
 import { phoneHeight, pocketSeam } from './phone'
 import pickup from './pickup.json'
 import phone from './phone.json'
@@ -161,6 +162,15 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   let palm = facing.clone()
   let weight = pocket
   let close = 0.24
+  if (p.rollator) {
+    // Lay the palm across the grip. Its long axis points outwards and the
+    // curled fingers close below the handle. Let the elbow give under load.
+    palm.multiply(turn(0, 0, 1, side * 1.19))
+    const contact = new V(-side * .034, -.057, 0).multiplyScalar(k * 1.04).applyQuaternion(palm)
+    const gripPoint = new V(side * grip.x, grip.y, grip.z).applyQuaternion(facing).add(pos)
+    solve(gripPoint.sub(contact), local(side * .46, -.18, -1), 1)
+    return { palm, weight: 1, close: 1.28 }
+  }
   if (w.callSide === side && frame.device) {
     // The receiver moves with the ear. Tuck the elbow, never the handset.
     solve(frame.device.wrist, local(side * (0.28 - 0.24 * tuck), -1, 0.61), 1)

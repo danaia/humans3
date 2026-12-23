@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Atlas } from './portrait'
+import { rollatorModel, grip } from './rollator'
 import { handset } from './phone'
 import { makePerson } from './person'
 import { v } from './skin'
@@ -75,11 +76,14 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
     return shadow
   })
   group.add(person.mesh, rig.group)
+  const aid = w.p.rollator ? rollatorModel(depth, map) : null
+  if (aid) group.add(aid.group)
   let device: ReturnType<typeof handset> | undefined
   let a: Pose
   function update(show: boolean) {
     a = pose(w)
     person.update(a)
+    aid?.update(a.pos, a.yaw)
     if (a.phone) {
       if (!device) {
         device = handset(w.p.seed)
@@ -116,6 +120,8 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
       if (!a || person.mesh.material.opacity < 0.5) return Infinity
       const intersects = (p: T.Vector3, q: T.Vector3, r: number) => ray.distanceSqToSegment(p, q) < r * r
       const found =
+        (aid && intersects(v(0, .21, grip.z).applyAxisAngle(v(0, 1, 0), a.yaw).add(a.pos),
+          v(0, .62, grip.z).applyAxisAngle(v(0, 1, 0), a.yaw).add(a.pos), .35)) ||
         intersects(a.pelvis, a.chest, 0.225) ||
         intersects(a.chest, a.head, 0.144) ||
         a.limbs.some(
@@ -140,12 +146,17 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         }
       }
       person.materials.forEach(fade)
+      if (aid) {
+        fade(aid.material)
+        aid.shade.opacity = .92 * opacity
+      }
       if (device?.mesh.visible) device.materials.forEach(fade)
       if (rig.group.visible) rig.fade(opacity)
       person.setDetail(pixelsPerMeter)
       shadows.forEach((m) => (m.material.opacity *= opacity))
     },
     dispose() {
+      aid?.dispose()
       depth.dispose()
       device?.dispose()
       person.dispose()

@@ -108,7 +108,7 @@ function footPose(w: Walker, side: number, motion: Sample) {
   const flightArc = sin(pi * u)
   const rocker = (x: number) => smoothMax(0, x, 0.19 * flightArc)
   const push = 0.09 * smooth(0.67, 1, age) * smooth(1.33, 1, age)
-  const pitch = (0.7 + 0.3 * p.lift) * (
+  const pitch = (p.rollator ? .38 : 0.7 + 0.3 * p.lift) * (
     (0.83 + 0.16 * stride) * (rocker(angle) + push) * roll - 0.9 * stride * rocker(-angle) * landing
   )
   const toePitch = pitch > 0 ? pitch * smooth(0, 0.56, u) : pitch
@@ -141,7 +141,7 @@ function footPose(w: Walker, side: number, motion: Sample) {
   const floor = sole * cos(pitch) + smoothMax(heel * sin(pitch), tip, 0.088 * air)
   // Gathering the feet after yielding can be much shorter than the last
   // stride. Keep the free shoe low on that small recovery step.
-  const swing = Math.min(Math.max(a.move, b.move), 0.12 + travel / (1.85 * p.step))
+  const swing = (p.rollator ? (side > 0 ? .29 : .5) : 1) * Math.min(Math.max(a.move, b.move), 0.12 + travel / (1.85 * p.step))
   // Most of the model's ankle lift comes from rolling over the toes.
   // Fit the remaining clearance between takeoff and landing.
   const lift = sole + motion[`${leg}Lift`] * swing * (0.49 + 0.21 * p.lift)
@@ -201,7 +201,10 @@ export function pose(w: Walker) {
   const weight = (1 + 0.19 * p.mass - 0.12 * p.agility) * (1 + 0.14 * slow(52, 0.54))
   const load = sin(wave - 0.18) * drive * weight
   const pivot = clamp(0.52 * headLead, -0.24, 0.24) * drive
-  const shift = p.runner ? .014 * load + balance - .018 * w.caution + .135 * w.bank :
+  // Arthur unloads the left leg early. His hips stay nearer the right
+  // foot and the trunk dips into the handles as the left foot accepts load.
+  const limp = p.rollator ? drive * smooth(-.32, .92, sin(wave + .16)) : 0
+  const shift = p.rollator ? .025 * load - .011 + .42 * balance : p.runner ? .014 * load + balance - .018 * w.caution + .135 * w.bank :
     motion.shift * (0.5 + p.shift / 0.083) * drive * (1 + 0.07 * slow(9)) +
     0.002 * load +
     p.favor * drive * (0.075 - 0.062 * cos(2 * wave)) +
@@ -212,7 +215,9 @@ export function pose(w: Walker) {
     0.024 * now.side * (loading - unloading) +
     (1 - drive) * 0.012 * slow(29, 0.39) +
     g.reading * (g.check?.[0] ?? 0) * 0.6
-  const surge = p.runner ? -.009 * sin(2 * wave) * drive : motion.surge * 0.34 * energy + (0.021 * brake - 0.012 * w.acceleration) * p.scale
+  // Let the frame lead, then carry the hips up to it as weight
+  // transfers to the planted leg. Keep knees flexed even at rest.
+  const surge = p.rollator ? -.022 - .014 * sin(2 * wave - .25) * drive : p.runner ? -.009 * sin(2 * wave) * drive : motion.surge * 0.34 * energy + (0.021 * brake - 0.012 * w.acceleration) * p.scale
   const pelvis = pos.clone().addScaledVector(across(yaw), shift).addScaledVector(forward(yaw), surge)
   // A sudden yield cancels the next footfall. Continue at the incoming
   // velocity at contact, then absorb it over the planted leg within this step.
@@ -228,14 +233,15 @@ export function pose(w: Walker) {
   const hipTurn = p.runner ? -.091 * strideBeat * drive : motion.hipYaw * (0.53 + p.twist / 0.24) * energy
   const pelvisQ = rot(
     yaw + hipTurn + 0.28 * pivot + 0.082 * w.caution * (1 - bend),
-    0.04 + motion.lean * drive + 0.6 * bend * (take?.[3] ?? 0),
-    p.runner ? .045 * load - .35 * w.bank : tilt,
+    p.rollator ? .14 : 0.04 + motion.lean * drive + 0.6 * bend * (take?.[3] ?? 0),
+    p.rollator ? .042 * load - .036 * limp : p.runner ? .045 * load - .35 * w.bank : tilt,
   )
   const hips = sides.map((s) => new V(p.hip * s, 0, 0).applyQuaternion(pelvisQ))
   const feet = sides.map((s) => footPose(w, s, motion))
   const rise = p.runner ? jogRise(w) : motion.rise * (p.rise / 0.044) * drive * (0.95 - 0.1 * blocked)
   let y = p.legs * 0.992 + sole * p.foot - 0.006 + (rise - 0.007 * drive) * reach
-  if (p.runner) y = p.legs + sole * p.foot - .015 + rise
+  if (p.rollator) y = p.legs + sole * p.foot - .056 - .024 * limp - .008 * cos(2 * wave - .6) * drive - .007 * brake
+  else if (p.runner) y = p.legs + sole * p.foot - .015 + rise
   else if (seated) y = 0.425 + 0.099 * p.scale
   else y += rest * (0.009 + 0.006 * p.agility - 0.009 * blocked) - 0.011 * brake
   if (take) y = mix(y, take[1] * p.scale, bend)
@@ -278,7 +284,7 @@ export function pose(w: Walker) {
   }
   pelvis.y = y - drop
 
-  const sway = p.runner ? -.032 * load - w.bank + .065 * w.caution :
+  const sway = p.rollator ? .022 - .055 * load + .017 * w.caution : p.runner ? -.032 * load - w.bank + .065 * w.caution :
     motion.sway * upperDrive +
     0.006 * load -
     0.092 * headLead * drive +
@@ -298,11 +304,12 @@ export function pose(w: Walker) {
   pitch += (g.check?.[3] ?? 0) * g.reading * 0.82 + (seated ? 0.16 : 0) + 0.011 * rest * slow(45)
   if (p.runner) pitch = .037 + .061 * upperDrive + .049 * w.acceleration +
     .013 * sin(2 * wave - .48) * drive + .009 * breath
+  if (p.rollator) pitch = .518 + .045 * limp + .017 * sin(2 * wave - .4) * drive + .015 * breath + .022 * slow(12, .35)
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   // Short shuffling steps turn the trunk together. A full stride lets
   // the shoulders counter-rotate and start a change of heading first.
   const strideTurn = smooth(0.32, 1, reach * upperDrive)
-  const twist = p.runner ? .116 * cos(wave - .29) * upperDrive + .49 * w.caution + .68 * w.bank :
+  const twist = p.rollator ? .038 * strideBeat * drive + .065 * w.caution : p.runner ? .116 * cos(wave - .29) * upperDrive + .49 * w.caution + .68 * w.bank :
     mix(hipTurn, motion.chestYaw * upperEnergy, 0.68 + 0.32 * strideTurn) * (1 + 0.08 * slow(33)) +
     (w.dialogue ? 0.21 : 0.08) * w.attention.headYaw * (1 - bend) * (1 - g.reading) +
     0.28 * scan +
@@ -313,7 +320,7 @@ export function pose(w: Walker) {
   // Load the far side of the rib cage, then let the neck counterbalance
   // so the eyes can stay on the approaching person. Keep the grip steady.
   const avoid = w.brace * (1 - bend) * (1 - g.reading) * (w.callSide ? .38 : 1)
-  const roll = p.runner ? -.8 * w.bank - .039 * load + .082 * avoid : motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance + .052 * avoid
+  const roll = p.rollator ? -.048 * load + .019 * avoid : p.runner ? -.8 * w.bank - .039 * load + .082 * avoid : motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance + .052 * avoid
   const chestQ = rot(yaw + twist + 0.021 * slow(13) + 0.48 * pivot, pitch, roll)
   // The lower back curves slightly forward, then the rib cage settles
   // back above the hips. Release that counter-curve during a full bend.
@@ -492,7 +499,7 @@ export function pose(w: Walker) {
       upperQ.slerp(chestQ.clone().multiply(rot(0, pull, s * 0.075)), strap)
       foreQ.slerp(chestQ.clone().multiply(rot(-s * 0.29, pull - 2.49, -s * 0.059)), strap)
     }
-    const directed = w.dialogue || (s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated)
+    const directed = p.rollator || w.dialogue || (s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated)
     const restHand =
       directed || (bend && strap < 1)
         ? aimArm(w, g, s, {

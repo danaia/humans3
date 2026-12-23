@@ -21,6 +21,7 @@ const features: [iris: string, beard: number, hood: number][] = [
   ['#382215', .53, .128],
   ['#778652', 0, .09],
   ['#392012', .095, .09],
+  ['#596369', .08, .18],
 ]
 
 // The five fields follow tools/bake_heads.mjs. All identities share these
@@ -130,7 +131,7 @@ async function sheet(src: string, columns: number, rows = 2) {
 
 export async function portraits() {
   const [response, ...sheets] = await Promise.all([
-    fetch('/heads.bin'), sheet('/faces.jpg', 4), sheet('/faces2.jpg', 2), sheet('/kai.jpg', 1, 1),
+    fetch('/heads.bin'), sheet('/faces.jpg', 4), sheet('/faces2.jpg', 2), sheet('/kai.jpg', 1, 1), sheet('/arthur.jpg', 1, 1),
   ])
   if (!response.ok) throw Error('Unable to load the portrait model')
   const data = unpack(await response.arrayBuffer())
