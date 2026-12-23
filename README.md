@@ -32,6 +32,10 @@ Call `effects.reset()` after cuts and changes to the lighting or settings. For a
 
 The pipeline uses linear half-float color and depth, half-resolution occlusion with depth-aware filtering, camera reprojection, lens blur, highlight diffusion and a filmic curve. When following a person, pass the head mesh as the optional sixth argument to `render`. The renderer uses its previous transform to track facial detail and blends back to camera motion around the hair and neck. Depth and local color checks reject stale samples from moving limbs and loose hair. On Retina displays the final pass sharpens interpolation during upscaling. A paused view reuses the first sample’s shadow map. Fast movement can still cause shimmer or soft edges. The sidewalk grain and instanced leaves are seeded scene details in `src/streetDetail.ts`. They remain anchored during playback. Upscaling uses spatial filtering and the temporal pass operates at the internal render size.
 
+## Street sounds
+
+Click the speaker or press **M** to turn on the street ambience. Sound starts muted and loads on demand. Pausing playback or hiding the tab fades it out. The trees, distant traffic and café chatter run on separate loops at natural speed. Nearby footsteps follow the animation, including changes in walking pace. Orbit the camera to hear people pass on either side, or switch to **Overhead** to hear the block from farther away.
+
 ## Follow a walk
 
 - Click a person to follow them. The left and right arrows cycle through all 42 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–42. Esc returns to the street.

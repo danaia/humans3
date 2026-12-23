@@ -18,7 +18,7 @@
       </header>
       <aside>
         <div class="drop">
-          <button id="scenario" aria-controls="scenarios" aria-expanded="false">Scenarios</button>
+          <button id="scenario" aria-label="Scenarios" aria-controls="scenarios" aria-expanded="false">Scenarios</button>
           <div class="options" id="scenarios" hidden>
             <button id="automatic" role="switch" aria-checked="true">Automatic events<span></span></button>
           </div>
@@ -42,6 +42,7 @@
             </div>
           </section>
         </div>
+        <button id="sound" aria-label="Street sounds" aria-pressed="false" title="Enable street sounds (M)"></button>
         <button id="help" title="Controls (?)" aria-label="Controls"></button>
         <button id="expand" title="Full screen (F)" aria-label="Full screen"></button>
       </aside>
@@ -167,6 +168,8 @@
           <dd>Esc</dd>
           <dt>Play or pause</dt>
           <dd>Space</dd>
+          <dt>Street sounds</dt>
+          <dd>M</dd>
           <dt>Step one frame</dt>
           <dd>.</dd>
           <dt>Regenerate crowd</dt>

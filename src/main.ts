@@ -21,6 +21,8 @@ import {
   Check,
   SlidersHorizontal,
   UsersRound,
+  Volume2,
+  VolumeX,
   MessagesSquare,
   ArrowUpFromLine,
   Smartphone,
@@ -38,6 +40,7 @@ import { portraits } from './portrait'
 import { contactMap, street } from './street'
 import { actor } from './actor'
 import { pathOverlay } from './pathOverlay'
+import { streetAmbience } from './ambience'
 import { forecastTraffic } from './traffic'
 import { budgets, RealismRenderer } from './realism'
 import { realismControls } from './realismControls'
@@ -54,6 +57,7 @@ const icon = (node: Parameters<typeof createElement>[0]) => createElement(node, 
 el('realism').prepend(icon(Aperture))
 el('scenario').prepend(icon(Footprints))
 el('scenario').append(icon(ChevronDown))
+el('sound').append(icon(VolumeX))
 el('help').append(icon(CircleQuestionMark))
 el('expand').append(icon(Maximize))
 el('close').append(icon(X))
@@ -516,7 +520,15 @@ async function start() {
       look.distanceToSquared(goal) > 0.000001 ||
       Math.abs(Math.sin(yaw - heading)) > 0.0001
   }
+  const sound = el('sound')
+  const ambience = streetAmbience((enabled, failed) => {
+    sound.replaceChildren(icon(enabled ? Volume2 : VolumeX))
+    sound.setAttribute('aria-pressed', String(enabled))
+    sound.title = failed ? 'Sound unavailable. Retry (M)' : enabled ? 'Mute street sounds (M)' : 'Enable street sounds (M)'
+  })
+  sound.onclick = ambience.toggle
   function togglePlay(value = !playing) {
+    ambience.setPlaying(value)
     playing = value
     resolution.reset()
     resizeBuffer()
@@ -752,6 +764,7 @@ async function start() {
     } else if (key === 'r') regenerate()
     else if (key === 'h' && !el('hair').hidden) el('hair').click()
     else if (key === 'b') toggleRealism()
+    else if (key === 'm' && !e.repeat) sound.click()
     else if (key === 's') toggleBones()
     else if (key === 'p' && !e.repeat) togglePaths()
     else if (key === 'f') el('expand').click()
@@ -860,6 +873,7 @@ async function start() {
     updateActivity()
     actors[follow]?.update(skeleton)
     positionCamera(dt)
+    ambience.frame(camera, look, walkers)
     if (paths?.group.visible) paths.update(walkers, camera)
     // Wide shots refresh the directional shadow at about 30 Hz. Shoe
     // contact shadows and visible animation still update on every frame.

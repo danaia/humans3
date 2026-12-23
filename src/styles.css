@@ -260,6 +260,7 @@ nav i {
 #speed {
   min-width: 6.75em;
 }
+#sound[aria-pressed='true'],
 #paths[aria-pressed='true'],
 #bones[aria-pressed='true'],
 .selected {
@@ -748,7 +749,7 @@ dd {
     top: max(64px, calc(env(safe-area-inset-top) + 46px));
   }
 }
-@media (max-width: 355px) {
+@media (max-width: 475px) {
   #scenario {
     font-size: 0;
     width: 37px;
@@ -759,6 +760,10 @@ dd {
     display: block;
     font-size: 15px;
   }
+}
+
+@media (max-width: 340px) {
+  h1 img { display: none; }
 }
 
 #tracking #hair {
