@@ -331,8 +331,13 @@ export class Walker {
     return 1.26 + 1.1 * t + 0.105 * sin(0.57 * t) - 2 * ends.x * this.trips
   }
   private pairedStep(t: number, side: number, n: number, from?: Step) {
-    const d = this.pairDistance(t) + 0.078 * sin(1.13 * (t - this.pairDelay) + this.p.phase * 6 + this.pairSide)
-    const off = this.lane + this.pairSide * 0.49 + 0.063 * drift(0.53 * (t - this.pairDelay), this.p.seed + 44)
+    const clock = t - this.pairDelay
+    const d = this.pairDistance(t) + 0.078 * sin(1.13 * clock + this.p.phase * 6 + this.pairSide)
+    // Drift together, with a little independent movement inside each
+    // stride. Broader companions need more room for their inside arms.
+    const center = this.lane + .055 * drift(.53 * clock, 44)
+    const spacing = this.clearance + .045 + .025 * drift(.71 * clock, this.p.seed + 44)
+    const off = center + this.pairSide * spacing
     const distance = from ? Math.max(0, d - from.d) : 1.13 * 60 / this.p.cadence
     return this.plan(d, off, distance / this.p.step, side, n, from)
   }

@@ -36,9 +36,9 @@ import { cuts, type Cut } from './hairStyles'
 import { portraits } from './portrait'
 import { contactMap, street } from './street'
 import { actor } from './actor'
-import { RealismRenderer } from './realism'
+import { budgets, RealismRenderer } from './realism'
 import { realismControls } from './realismControls'
-import { focalPixels } from './lod'
+import { crowdBounds, focalPixels, PlaybackResolution } from './lod'
 
 const el = (id: string) => document.getElementById(id)!
 const canvas = el('view') as HTMLCanvasElement
@@ -69,9 +69,10 @@ async function start() {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFSoftShadowMap
+  renderer.shadowMap.autoUpdate = false
   const scene = new T.Scene()
   renderer.localClippingEnabled = true
-  const { propClip, daylight } = street(scene)
+  const { propClip, daylight, shadowLight } = street(scene)
   const realism = new RealismRenderer(renderer)
   const camera = new T.PerspectiveCamera(32, 1, 0.04, 144)
   const atlas = await portraits()
@@ -88,6 +89,11 @@ async function start() {
   let walkers: Walker[] = [],
     actors: ReturnType<typeof actor>[] = []
   const look = new T.Vector3()
+  const predicted = new T.Vector3()
+  const frustum = new T.Frustum()
+  const projection = new T.Matrix4()
+  const bounds = new T.Box3()
+  const resolution = new PlaybackResolution()
   let angle = 0,
     pitch = 0,
     distance = 0,
@@ -97,19 +103,27 @@ async function start() {
   let rate = 0,
     dirty = true
   let accumulating = false
-  function refreshEffects() {
-    daylight(realism.supported ? realism.settings.strength / 100 : 0)
+  let lastShadow = -Infinity
+  function resizeBuffer() {
+    const native = Math.min(devicePixelRatio, 1.65)
+    const limit = Math.sqrt(budgets[realism.settings.quality] / (innerWidth * innerHeight))
+    const ratio = playing ? Math.min(native, limit) * resolution.scale : native
+    renderer.setDrawingBufferSize(innerWidth, innerHeight, ratio)
     realism.reset()
     dirty = true
   }
+  function refreshEffects() {
+    daylight(realism.supported ? realism.settings.strength / 100 : 0)
+    renderer.shadowMap.needsUpdate = true
+    resolution.reset()
+    resizeBuffer()
+  }
   const toggleRealism = realismControls(realism, refreshEffects)
   function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
-    renderer.setSize(innerWidth, innerHeight, false)
     camera.aspect = innerWidth / innerHeight
     camera.updateProjectionMatrix()
-    realism.reset()
-    dirty = true
+    resolution.reset()
+    resizeBuffer()
   }
   window.addEventListener('resize', resize)
   resize()
@@ -369,6 +383,11 @@ async function start() {
         toward,
         Math.min(0.34, 0.62 / toward.length()) * clamp((w.gap(interaction) + 1) / 1.2),
       )
+    } else if (w && target && mode === 'Follow' && !w.station && !w.p.rollator) {
+      // Preview the actual path through the next footfall. Offset the
+      // follow lag without steering the camera by the stride's head bob.
+      w.predict(w.p.runner ? .22 : .15, predicted)
+      goal.lerp(predicted, smooth(1.2, fullBodyDistance(w), distance))
     }
     if (w?.p.rollator && target) {
       goal.x += Math.sin(target.yaw) * .27
@@ -416,7 +435,8 @@ async function start() {
     look.lerp(goal, factor + close * (1 - factor))
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
-    const fit = Math.max(1, (phone ? 0.57 : show ? .85 + .06 * approach : pair ? .71 : 0) / camera.aspect)
+    const fit = Math.max(1, (phone ? 0.57 : show ? .85 + .06 * approach : pair ? .71 :
+      mode === 'Follow' ? .55 : 0) / camera.aspect)
     const d = distance * (show ? .97 + .14 * approach : 1) * fit * (height / 1.75) * (innerHeight < 550 ? 1.18 : 1)
     const r = d * Math.cos(pitch)
     const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
@@ -426,18 +446,31 @@ async function start() {
     // Look past the right shoulder but keep the thread close to vertical.
     if (phone) camera.rotateZ(0.48 * Math.sin(angle))
     const line = camera.getWorldDirection(new T.Vector3())
-    const focal = focalPixels(camera, canvas.height)
+    const focal = focalPixels(camera, innerHeight * Math.min(devicePixelRatio, 1.65))
     const origin = camera.position.dot(line)
     const targetDepth = camera.position.distanceTo(look)
     const limit = Math.max(0.04, targetDepth - (w ? 1.16 : 3.22))
     propClip.setFromNormalAndCoplanarPoint(line, camera.position.clone().addScaledVector(line, limit))
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    const backgroundDetail = skeleton || !playing ? 1 : Math.max(.65, resolution.scale * .88)
     for (let i = 0; i < actors.length; i++) {
+      const walker = walkers[i]
+      const actor = actors[i]
+      const subject = i === follow || walker === pair
+      const edge = subject ? smooth(0, 0.38, edgeDistance) : walker.opacity
+      const center = walker.center.pos
+      const height = walker.p.juggler ? 3.8 : walker.p.height + .4
+      const reach = walker.p.rollator || walker.p.juggler ? 1.55 : .55 * walker.p.height
+      if (!subject && (!edge || !frustum.intersectsBox(crowdBounds(bounds, center, height, reach, shadowLight)))) {
+        actor.group.visible = false
+        continue
+      }
+      if (i !== follow) actor.update(skeleton && follow < 0)
       // Fade intervening pedestrians without altering their paths or poses.
       let opacity = 1
-      if (w && i !== follow && !(show && walkers[i].p.age && close < .5) && (walkers[i] !== interaction || close > 0.5)) {
-        const other = walkers[i].center.pos
-        other.y = look.y
-        const offset = other.sub(camera.position)
+      if (w && i !== follow && !(show && walker.p.age && close < .5) && (walker !== interaction || close > 0.5)) {
+        center.y = look.y
+        const offset = center.sub(camera.position)
         const depth = offset.dot(line)
         if (depth < targetDepth - 0.2) {
           const lateral = Math.abs(offset.x * line.z - offset.z * line.x)
@@ -447,17 +480,18 @@ async function start() {
             : interaction && close < 0.5 ? 0.78 : 0.35
           // The children sit within an adult's fade radius. Keep both in
           // view unless one actually obscures the other during an orbit.
-          opacity = w.p.age && walkers[i].p.age
+          opacity = w.p.age && walker.p.age
             ? smooth(.14, .32, lateral)
             : clamp((lateral - width) / .32)
         }
       }
-      const depth = actors[i].head.dot(line) - origin
-      const subject = i === follow || walkers[i] === pair
-      const edge = subject ? smooth(0, 0.38, edgeDistance) : walkers[i].opacity
-      actors[i].setView(opacity, focal / Math.max(0.1, depth), edge)
+      const depth = actor.head.dot(line) - origin
+      actor.setView(opacity, focal * (subject ? 1 : backgroundDetail) / Math.max(0.1, depth), edge)
     }
-    if (snap) realism.reset()
+    if (snap) {
+      realism.reset()
+      renderer.shadowMap.needsUpdate = true
+    }
     snap = false
     dirty =
       dest.distanceToSquared(camera.position) > 0.000001 ||
@@ -466,8 +500,8 @@ async function start() {
   }
   function togglePlay(value = !playing) {
     playing = value
-    realism.reset()
-    dirty = true
+    resolution.reset()
+    resizeBuffer()
     el('play').replaceChildren(icon(value ? Pause : Play))
     el('play').title = value ? 'Pause (Space)' : 'Play (Space)'
     el('play').setAttribute('aria-label', value ? 'Pause' : 'Play')
@@ -766,14 +800,18 @@ async function start() {
   let previous = performance.now()
   const step = 1 / 120
   function draw(time: number) {
-    const dt = clamp((time - previous) / 1000, 0, 0.1)
+    const elapsed = (time - previous) / 1000
+    const dt = clamp(elapsed, 0, 0.1)
     previous = time
     if (!playing && !dirty) {
       if (accumulating) renderFrame()
       return
     }
     if (!playing) realism.reset()
-    if (playing) rate += dt * speed
+    if (playing) {
+      if (resolution.sample(elapsed)) resizeBuffer()
+      rate += dt * speed
+    }
     // Also consume the fractional tick so slow motion advances every display frame.
     while (rate > 0) {
       const slice = Math.min(rate, step)
@@ -785,8 +823,15 @@ async function start() {
       rate -= slice
     }
     updateActivity()
-    actors.forEach((actor, i) => actor.update(skeleton && (follow < 0 || follow === i)))
+    actors[follow]?.update(skeleton)
     positionCamera(dt)
+    // Wide shots refresh the directional shadow at about 30 Hz. Shoe
+    // contact shadows and visible animation still update on every frame.
+    const shadowEvery = realism.settings.quality === 'High' || (follow >= 0 && distance < 1.8) ? 0 : 31
+    if (!playing || renderer.shadowMap.needsUpdate || time - lastShadow >= shadowEvery) {
+      renderer.shadowMap.needsUpdate = true
+      lastShadow = time
+    }
     renderFrame()
   }
   function renderFrame() {

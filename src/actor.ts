@@ -131,7 +131,7 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
       return a.phone
     },
     hit(ray: T.Ray) {
-      if (!a || person.mesh.material.opacity < 0.5) return Infinity
+      if (!a || !group.visible || person.mesh.material.opacity < 0.5) return Infinity
       const intersects = (p: T.Vector3, q: T.Vector3, r: number) => ray.distanceSqToSegment(p, q) < r * r
       const found =
         a.balls?.some(b => ray.distanceSqToPoint(b) < ballRadius ** 2) ||

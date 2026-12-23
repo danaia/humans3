@@ -118,9 +118,9 @@ Predictions guide future steps. Each footfall still checks body clearance throug
 
 ### Kai's jog
 
-Kai chooses a diagonal route between corners of the main crossing. After the fade he chooses another entrance, favouring open space. At each landing, `src/jog.ts` scores five steps of several possible paths against the shared forecast. The planner can carry him through a gap, shorten his stride, let someone pass or take a step back. The next landing still needs the same shoe and body clearance as a walking step.
+Kai chooses a diagonal route between corners of the main crossing. At each landing he compares routes and speeds over the next two seconds using the crowd's shared forecast. He checks the space between forecast samples so he can spot walkers crossing his path. He weaves around them on a continuous jogging rhythm, shortening his stride when he needs to give someone room.
 
-In open space he aims for 158 steps per minute and 80 cm per step. The leg solver holds the shoe at the heel and then the ball, bends the knee on landing and lets both feet leave the ground briefly. The torso leans into turns. Each arm follows the opposite leg with independent changes in swing, elbow bend, wrist timing and finger curl. Those changes follow the step clock so pausing and replaying preserve the pose. `tests/jog.mjs` checks planted feet, limb lengths, arm variation, flight time and crowd clearance.
+In open space he aims for 158 steps per minute and 80 cm per step. The leg solver holds the shoe at the heel and then the ball, bends the knee on landing and lets both feet leave the ground briefly. The torso leans into turns, and each arm follows the opposite leg. `tests/jog.mjs` checks planted feet, limb lengths, arm variation, flight time, the two-second forecast and crowd clearance.
 
 ### Arthur’s walk
 
@@ -153,7 +153,7 @@ Every second trick, Mia smiles and claps. She offers her left palm and swings he
 
 The local Humans 2 studio fits the sixteen generated faces in `public/faces.jpg`, `public/faces2.jpg`, `public/kai.jpg`, `public/arthur.jpg` and `public/audience.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes, expressions and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The first twelve source crops end below the lips. For close-ups, the skin shader wraps fine detail from the same face’s cheek or beard around the chin and softens shadows baked into the cheeks.
 
-During each crowd scan, a walker samples the route about 1½ and 3–4 steps ahead, including the lateral movement of the planned step. If someone is on a crossing path, the walker briefly tracks their predicted position, then looks back into the open lane. When the path is clear, walkers occasionally glance down at the pavement or across the street. The eyes lead, the skull turns, and the neck follows with a smaller tilt. Timing and direction vary by person. An approaching pedestrian or a change in direction takes priority. During a phone check they converge on small patches of the moving screen.
+During each crowd scan, a walker samples the route about 1½ and 3–4 steps ahead, including the lateral movement of the planned step. If someone is on a crossing path, the walker briefly tracks their predicted position, then looks back into the open lane. Some walkers watch the pavement for roughly 80% of a clear stretch, with brief checks to both sides. Others glance down or across the street occasionally. The eyes lead, the skull turns, and the neck follows with a smaller tilt. An approaching pedestrian or a change in direction takes priority. During a phone check the eyes converge on small patches of the moving screen.
 
 Each walker has a lightweight controller in `src/attention.ts`. With room to pass, a walker may make eye contact, briefly raise their brows, nod and smile. The other walker can return the greeting a fraction of a second later. Temperament, attention and a pause between greetings keep these exchanges occasional.
 
@@ -167,15 +167,17 @@ Each head has 1,152 scalp anchors. The cuts in `src/hairStyles.ts` use the Human
 
 Hair takes one instanced draw per visible head. A broad ribbon provides coverage at a distance. In close-ups the shader adds two narrower locks and up to five fine strands per guide, with highlights aligned to the hair and filtered fiber detail. Density changes the number of active guides and their width without rebuilding buffers. Above 100% the extra fullness comes from wider locks, keeping the maximum at eight ribbons per guide.
 
-To regenerate the head data, run `node tools/bake_heads.mjs humans2` with the studio's dependencies, Playwright Chromium and the Kai preset installed. Kai uses the coefficients and controls in the studio's `public/heads/kai.json` and a JPEG copy of `tools/references/Kai.png`. The script uses the studio's local face detector, fit, shape controls and groom, then uses its meshoptimizer package to simplify the common face topology. It writes only the packed data and the [ICT](public/ICT-LICENSE.txt) and [hair shader](public/HAIR-SHADER-LICENSE.txt) notices here. Normal playback and tests need only this project.
+To regenerate the head data, run `node tools/bake_heads.mjs humans2` with the studio's dependencies, Playwright Chromium and the Kai preset installed. Kai uses the coefficients and controls in the studio's `public/heads/kai.json` and a JPEG copy of `tools/references/Kai-relit.png`. The script uses the studio's local face detector, fit, shape controls and groom, then uses its meshoptimizer package to simplify the common face topology. It writes only the packed data and the [ICT](public/ICT-LICENSE.txt) and [hair shader](public/HAIR-SHADER-LICENSE.txt) notices here. Normal playback and tests need only this project.
 
 ## Automatic level of detail
 
-Each walker uses one skeleton at all distances. Zoom from **Overhead** to **Portrait** or follow a walker through the crowd to see detail change. Movement, foot placement, avoidance, on-screen resolution and the simulation clock stay the same.
+Each walker uses one skeleton at all distances. Zoom from **Overhead** to **Portrait** or follow a walker through the crowd to see detail change. Offscreen walkers still take part in the simulation and avoidance, but the renderer skips their poses when neither they nor their shadows can enter the shot. The full-body follow camera looks slightly ahead along the subject's planned movement.
 
 The renderer estimates the projected height of each head using camera depth, field of view and drawing buffer height. The estimate caps the buffer height at 1080 pixels for high-density displays. The four levels in `src/lod.ts` switch around 32, 64 and 130 projected pixels with a 9% margin on either side to avoid flickering during a stride.
 
-Clothing uses progressively coarser panels with fixed seam and cuff vertices. Faces retain the same fitted coordinates, textures and blink shapes. Hair uses fewer points per curve in the distance and adds locks continuously as the head grows on screen. All index ranges are ready before playback. The shadow pass uses the lightest silhouette even when the camera is close. Offscreen bodies can still cast shadows.
+Clothing uses progressively coarser panels with fixed seam and cuff vertices. Faces retain the same fitted coordinates, textures and blink shapes. Hair uses fewer points per curve in the distance and adds locks continuously as the head grows on screen. All index ranges are ready before playback.
+
+During playback, the **Realism** quality setting caps drawing-buffer resolution. Sustained slow frames lower the resolution and background detail in steps while the followed subject retains its geometry detail. Pausing restores the original canvas resolution. Wide shots refresh directional shadows at about 30 Hz in **Fast** and **Balanced**. Shoe contact shadows update every frame.
 
 ## Regenerate the motion curves (optional)
 

@@ -1,6 +1,7 @@
 import { Vector3 } from 'three'
 import type { Walker } from './crowd'
 import { clamp, drift, mix, seededRandom } from './identity'
+import { horizon, interval } from './traffic'
 
 // Sample diagonal routes across the crosswalk. Prefer an open entrance
 // and a change of direction when the previous trip fades from view.
@@ -47,8 +48,10 @@ export function jogCourse(w: Walker, nearby: Walker[], previousTarget: number) {
   const ideal = (d: number) => mix(lane, exit, clamp((d + 8) / 16))
   const preferred = ideal(now.d + 2.5)
   const speed = p.step * p.cadence / 60
+  const duration = now.duration
   let cost = Infinity, target = preferred, pace = 1
-  const point = new Vector3()
+  const segments = horizon / interval
+  const path = Array.from({ length: segments + 1 }, () => new Vector3())
   const aims = [
     preferred, previousTarget, now.off, low, high, preferred - .52, preferred + .52,
     preferred - 1, preferred + 1, now.off - .85, now.off + .85, now.off - .32, now.off + .32,
@@ -57,24 +60,41 @@ export function jogCourse(w: Walker, nearby: Walker[], previousTarget: number) {
     for (const aim of aims) {
       if (aim < low || aim > high) continue
       const change = aim - now.off
-      let score = 2.6 * (1 - scale) ** 2 + .18 * (aim - preferred) ** 2 +
+      let score = 2.6 * (1 - scale) ** 2 + .22 * (aim - preferred) ** 2 +
         .038 * (aim - previousTarget) ** 2 + .018 * change ** 2
       if (score >= cost) continue
       // Integrate the same lateral acceleration limit used by the
       // final footstep. A wide destination cannot imply a sudden sidestep.
-      let lateral = now.off - w.prev.off, off = now.off, d = now.d
-      for (let i = 1; i <= 5 && score < cost; i++) {
-        const t = i * now.duration
-        const length = speed * now.duration * scale
+      let lateral = now.off - w.prev.off, off = now.off, d = now.d, sample = 1
+      path[0].copy(now.pos)
+      for (let start = 0; sample <= segments; start += duration) {
+        const length = speed * duration * scale
         lateral = jogSteer(aim - off, lateral, length)
-        off += lateral
-        d += Math.sqrt(Math.max(0, length * length - lateral * lateral))
-        point.set(dir * d, 0, off)
-        for (const other of nearby) {
-          const gap = other.forecast.distanceTo(point, t) - other.clearance - w.clearance
-          const risk = 4 * Math.max(0, .35 - gap) ** 2 + 40 * Math.max(0, .18 - gap) ** 2
-          score += (1.18 - .46 * t) * risk
+        const forward = Math.sqrt(Math.max(0, length * length - lateral * lateral))
+        while (sample <= segments && sample * interval <= start + duration) {
+          const u = (sample * interval - start) / duration
+          path[sample].set(dir * (d + forward * u), 0, off + lateral * u)
+          sample++
         }
+        off += lateral
+        d += forward
+      }
+      for (const other of nearby) {
+        const positions = other.forecast.path
+        let x = path[0].x - positions[0].x, z = path[0].z - positions[0].z
+        // Score the closest approach within each interval. Two walkers
+        // can cross in between forecast samples without sharing a waypoint.
+        for (let i = 1; i <= segments && score < cost; i++) {
+          const nx = path[i].x - positions[i].x, nz = path[i].z - positions[i].z
+          const dx = nx - x, dz = nz - z
+          const u = clamp(-(x * dx + z * dz) / (dx * dx + dz * dz + 1e-12))
+          const gap = Math.hypot(x + dx * u, z + dz * u) - other.clearance - w.clearance
+          const risk = 4 * Math.max(0, .35 - gap) ** 2 + 40 * Math.max(0, .18 - gap) ** 2
+          score += (.79 - .31 * i * interval) * risk
+          x = nx
+          z = nz
+        }
+        if (score >= cost) break
       }
       if (score < cost) {
         cost = score
@@ -113,7 +133,8 @@ export function jogArm(w: Walker, side: number, wave: number, tuck: number) {
     flare: .035 + open * (.105 + .066 * vary(7, .22)) + .072 * balance,
     inward: .23 - .175 * wrist + .1 * vary(8, .24) - .11 * balance,
     palm: .17 * ease + .075 * vary(9, .49),
-    curl: .64 - .22 * ease + .11 * vary(10, .31) - .05 * wrist,
+    // Keep a loose fist through the arm swing, easing the grip on each return.
+    curl: 1.02 - .17 * ease + .08 * vary(10, .31) - .055 * wrist,
     rise: .009 * carriage + .006 * balance,
     draw: -.012 * pump + .006 * reach,
   }

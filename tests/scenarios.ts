@@ -417,7 +417,8 @@ for (let n = 0; n < 45 / dt; n++) {
     throw Error('Companions returned separately')
   const frames = pair.map(pose)
   const gap = frames[0].pos.distanceTo(frames[1].pos)
-  if (!(gap > 0.8 && gap < 1.2)) throw Error('Pair lost formation')
+  const clearance = pair[0].clearance + pair[1].clearance
+  if (!(gap > clearance && gap < clearance + .17)) throw Error('Pair lost formation')
   if (pair[0].gaze > 0.8 && pair[1].gaze < -0.8) contact++
   if (pair.every((w) => w.status === 'Talking')) throw Error('Overlapping speaking turns')
   for (const [i, frame] of frames.entries()) {

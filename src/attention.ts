@@ -22,6 +22,7 @@ export class Attention {
   private nextGlance: number
   private glanceAt = -10
   private glanceIndex = 0
+  private glanceSide: number
   private glanceYaw = 0
   private glanceDown = 0
   private glanceHold = 0
@@ -31,6 +32,8 @@ export class Attention {
   private readonly warmth: number
   private readonly expressiveness: number
   private readonly restless: number
+  private readonly groundChance: number
+  private readonly pavementFocused: boolean
   watching = -1
   greeting = -1
   turn = 0
@@ -43,7 +46,10 @@ export class Attention {
 
   constructor(private readonly p: Person) {
     const hurry = p.temperament === 'In a hurry'
-    this.nextGlance = .38 + 2.4 * p.phase
+    this.groundChance = 0.5 + 0.44 * noise(0, p.seed + 490)
+    this.pavementFocused = this.groundChance > .74
+    this.glanceSide = noise(0, p.seed + 486) < 0 ? -1 : 1
+    this.nextGlance = this.pavementFocused ? .19 + .65 * p.phase : .38 + 2.4 * p.phase
     this.considerAt = Math.max(0, 1.3 + 3.5 * noise(1, p.seed + 756))
     this.warmth = clamp(
       0.15 + 0.56 * p.patience + 0.23 * noise(1, p.seed + 719) + (p.temperament === 'Easygoing' ? 0.21 : 0),
@@ -99,26 +105,32 @@ export class Attention {
         }
       }
     }
-    // Choose a point to look at, hold it and return to the route. The
-    // interval includes quiet stretches with no independent head motion.
+    // Some walkers follow the pavement for several strides, punctuated
+    // by quick checks of the street on alternating sides.
     if (t >= this.nextGlance) {
       const i = this.glanceIndex++
       this.glanceAt = t
       const side = noise(i, p.seed + 486)
-      const ground = noise(i, p.seed + 487) < -.03
+      const ground = this.pavementFocused ? i % 2 === 0 : .5 + .5 * noise(i, p.seed + 487) < this.groundChance
       // Check the pavement a few steps ahead, or look across the street.
       // Side glances can land above or below eye level.
-      this.glanceYaw = ground ? .26 * side : Math.sign(side) * (.33 + .39 * Math.abs(side))
+      this.glanceYaw = ground ? .17 * side : this.glanceSide * (.45 + .37 * Math.abs(side))
+      if (!ground) this.glanceSide *= -1
       this.glanceDown = ground
-        ? .41 + .105 * noise(i, p.seed + 488)
-        : .025 + .18 * noise(i, p.seed + 488)
-      this.glanceHold = (ground ? .69 : .94) + .27 * noise(i, p.seed + 489)
-      const rest = (1.75 + 1.03 * noise(i, p.seed + 485)) / this.restless
-      this.nextGlance = t + this.glanceHold + .32 + rest
+        ? .49 + .105 * noise(i, p.seed + 488)
+        : .015 + .17 * noise(i, p.seed + 488)
+      const hold = noise(i, p.seed + 489)
+      this.glanceHold = this.pavementFocused
+        ? (ground ? 7 + .6 * hold : .73 + .12 * hold)
+        : (ground ? 1.18 : 1.06) + .29 * hold
+      const rest = this.pavementFocused ? .08 : (1.75 + 1.03 * noise(i, p.seed + 485)) / this.restless
+      this.nextGlance = t + this.glanceHold + .43 + rest
     }
-    const dwell = pulse(t - this.glanceAt, .14, this.glanceHold, this.glanceHold + .32)
-    const free = dwell * (1 - smooth(.04, .3, Math.abs(turn))) *
-      (1 - smooth(.015, .27, Math.max(interest, risk)))
+    const dwell = pulse(t - this.glanceAt, .24, this.glanceHold, this.glanceHold + .43)
+    // Nearby people can still draw the peripheral gaze. A real conflict
+    // or a deliberate social look takes priority over a casual glance.
+    const free = dwell * (1 - smooth(.06, .34, Math.abs(turn))) *
+      (1 - smooth(.035, .27, risk)) * (1 - smooth(.10, .39, interest))
     this.target = mix(turn + this.glanceYaw * free, bearing, interest)
     this.below = mix(this.glanceDown * free, down, interest)
   }

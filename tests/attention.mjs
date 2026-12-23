@@ -50,8 +50,21 @@ for (let i = 0; i < 30 / dt; i++) {
   tilt = Math.max(tilt, Math.abs(casual.tilt))
   if (Math.hypot(casual.headYaw, casual.headDown) < .03) centered += dt
 }
-assert.ok(down > .19 && down < .36 && aside > .21 && aside < .55)
+assert.ok(down > .32 && down < .43 && aside > .3 && aside < .59)
 assert.ok(tilt > .015 && centered > 8, 'Missing lateral tilt or quiet intervals')
+
+const pavementHabit = new Attention(population(1)[3].p)
+let downFrames = 0, left = 0, right = 0
+for (let i = 0; i < 60 / dt; i++) {
+  if (i % 10 === 0) pavementHabit.notice(i * dt, 0, -1, 0, 0, 0, 0)
+  pavementHabit.tick(dt)
+  if (pavementHabit.headDown > .22) downFrames++
+  left = Math.min(left, pavementHabit.headYaw)
+  right = Math.max(right, pavementHabit.headYaw)
+}
+const downShare = downFrames * dt / 60
+assert.ok(downShare > .75 && downShare < .85, 'Pavement-focused gaze should occupy about 80% of a clear walk')
+assert.ok(left < -.25 && right > .25, 'Pavement-focused walkers should still check both sides')
 
 // Idle thoughts vary in time and replay exactly, including after a pause.
 const idle = new Attention(walker.p)
@@ -98,6 +111,7 @@ const friendly = street[1],
 const alone = population(1)[1]
 let previous = street.map(pose)
 let peakRise = 0, ledTurn = false, heldUp = false
+const pavement = new Set(), surroundings = new Set()
 for (let n = 1; n <= 960; n++) {
   for (const w of street) w.tick(dt, street)
   alone.tick(dt, [])
@@ -109,6 +123,11 @@ for (let n = 1; n <= 960; n++) {
       assert.ok(change < dt * 3.2, 'Abrupt ' + channel)
     }
     if (w.station) assert.equal(w.attention.greeting, -1)
+    if (!w.station && !w.action && w.speed > .45 && w.attention.greeting === -1 &&
+        w.attention.pressure < .14 && Math.abs(w.attention.turn) < .15) {
+      if (w.attention.headDown > .25) pavement.add(w.id)
+      if (Math.abs(w.attention.headYaw) > .29 && w.attention.headDown < .15) surroundings.add(w.id)
+    }
   }
   const greeting = frames[friendly.id].face
   if (n === 36) {
@@ -147,5 +166,7 @@ for (let n = 1; n <= 960; n++) {
   previous = frames
 }
 assert.ok(ledTurn && heldUp, 'Missing gaze lead or response to a forced stop')
+assert.ok([...pavement].some(id => !surroundings.has(id)) &&
+  [...surroundings].some(id => !pavement.has(id)), 'Walkers should have distinct casual gaze habits')
 assert.ok(peakRise < 0.6, 'Sprang up on a recovery step')
 console.log({ turn: walker.attention.turn, browLift: alert.lift, lipPress: passing.press, peakRise })

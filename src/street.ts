@@ -256,7 +256,7 @@ export function street(scene: T.Scene) {
     fog.color.setHex(0xffe6cf).lerp(new T.Color(0xc7daf2), amount)
     fog.density = .021 - .011 * amount
   }
-  return { propClip: clip, daylight }
+  return { propClip: clip, daylight, shadowLight: light.position }
 }
 
 // Soft contact immediately under the shoe even in the shade.

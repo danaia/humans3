@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { population } from '../src/crowd.ts'
+import { jogCourse } from '../src/jog.ts'
+import { horizon, interval } from '../src/traffic.ts'
 import { pose, ball, heel, toe, sole } from '../src/walk.ts'
 
 const dt = 1 / 120
@@ -52,6 +54,15 @@ assert(heights.every(a => range(a) > .05) && curls.every(a => range(a) > .18))
 assert.deepEqual(pose(solo).limbs, last.limbs, 'Repainting a paused frame must not change the arms')
 
 const crowd = population(1), runner = kai(crowd)
+const crossing = crowd[0]
+const open = jogCourse(runner, [], runner.lane)
+for (const [i, point] of crossing.forecast.path.entries()) {
+  const t = i * interval
+  point.set(runner.now.d + 3.5, 0, runner.now.off + .9 + (t - (horizon - .05)) * 2.75)
+}
+const approaching = jogCourse(runner, [crossing], runner.lane)
+assert(approaching.pace < open.pace, 'Anticipate the crossing near the end of the two-second forecast')
+
 const crossings = new Set()
 let bank = 0, tuck = 0, margin = Infinity, slow = 0, maxWait = 0
 const start = runner.offset

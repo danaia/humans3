@@ -5,8 +5,8 @@ import type { Walker } from './crowd'
 
 // Sample the committed footfall and the continuation of each route once.
 // The closest point between samples is solved continuously in relative space.
-const interval = .25
-const horizon = 2
+export const interval = .25
+export const horizon = 2
 const segments = horizon / interval
 
 export class Forecast {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Color, Mesh, PerspectiveCamera, Texture, Vector3 } from 'three'
+import { Box3, Color, Frustum, Matrix4, Mesh, PerspectiveCamera, Texture, Vector3 } from 'three'
 import { population } from '../src/crowd.ts'
 import { chin, crown } from '../src/identity.ts'
-import { focalPixels, levelFor } from '../src/lod.ts'
+import { crowdBounds, focalPixels, levelFor, PlaybackResolution } from '../src/lod.ts'
 import { makePerson } from '../src/person.ts'
 import { unpack } from '../src/portrait.ts'
 import { pose } from '../src/walk.ts'
@@ -14,6 +14,32 @@ const atlas = { data, sheets: [4, 2, 1, 1, 2].map((columns, i) => ({ columns, ro
 const camera = new PerspectiveCamera(32, 1, 0.04, 60)
 assert.equal(focalPixels(camera, 1600), focalPixels(camera, 1080))
 assert.equal(focalPixels(camera, 800), 2 * focalPixels(camera, 400))
+
+camera.position.set(0, 1, 5)
+camera.lookAt(0, 1, 0)
+camera.updateMatrixWorld()
+const frustum = new Frustum().setFromProjectionMatrix(new Matrix4()
+  .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+const center = new Vector3(2.55, 0, 0)
+const box = new Box3()
+assert(!frustum.intersectsBox(crowdBounds(box, center, 2, .72, new Vector3(0, 14, 0))))
+assert(frustum.intersectsBox(crowdBounds(box, center, 2, .72, new Vector3(5.6, 14, 6.8))),
+  'Keep a caster just outside the frame when its shadow reaches the viewport')
+assert(!frustum.intersectsBox(crowdBounds(box, center.setX(8), 2, .72, new Vector3(5.6, 14, 6.8))))
+
+const resolution = new PlaybackResolution()
+for (let i = 0; i < 90; i++) resolution.sample(1 / 60)
+assert.equal(resolution.scale, 1)
+assert(!resolution.sample(2), 'A hidden tab should not lower playback resolution')
+for (let i = 0; i < 24; i++) resolution.sample(1 / 30)
+assert.equal(resolution.scale, .85)
+for (let i = 0; i < 100; i++) resolution.sample(1 / 30)
+assert.equal(resolution.scale, .6)
+resolution.reset()
+for (let i = 0; i < 90; i++) resolution.sample(1 / 60)
+assert.equal(resolution.scale, .6, 'Recovery must wait for a sustained improvement')
+for (let i = 0; i < 1200; i++) resolution.sample(1 / 60)
+assert.equal(resolution.scale, 1)
 
 for (const [i, boundary] of [130, 64, 32].entries()) {
   assert.equal(levelFor(boundary - 1, i), i)
