@@ -93,7 +93,20 @@ export function population(seed: number) {
   friend.join(speaker)
   const right = new Walker(identity(16567 * seed, 7, 0, 23), crowd.length + 2, 0, -1)
   const left = new Walker(identity(33149 * seed, 2, 2, 24), crowd.length + 3, 0, 1)
-  return [...crowd, speaker, friend, right, left]
+  crowd.push(speaker, friend, right, left)
+  // Append to preserve the readers, conversation and call shortcuts.
+  const routes: [Axis, number, number, number][] = [
+    ['x', -1,  0.12, -2.42],
+    ['z',  1,  4.56, -6.22],
+    ['x',  1,  0.21, -0.84],
+    ['z', -1,  7.01,  6.22],
+  ]
+  for (const [i, route] of routes.entries()) {
+    const id = crowd.length
+    const p = identity(seed * 79337 + i * 4133, 8 + i, [0, 5, 4, 1][i], id)
+    crowd.push(new Walker(p, id, 0, 0, route))
+  }
+  return crowd
 }
 
 export const handStyles = ['Natural', 'Free swing', 'One pocket', 'Both pockets', 'Hand to chest'] as const
@@ -189,6 +202,7 @@ export class Walker {
     readonly id: number,
     readonly pairSide = 0,
     readonly callSide: -1 | 0 | 1 = 0,
+    route = starts[id],
   ) {
     if (pairSide) p.cadence = (pairSide > 0 ? 111 : 104) + 4 * (p.phase - 0.5)
     this.original = p.style
@@ -200,7 +214,7 @@ export class Walker {
     // independent of the two companions and the main crossing.
     const [axis, dir, start, lane] = callSide
       ? ['x' as const, -callSide, callSide < 0 ? -1.25 : 3.35, -pairLane - 0.61 * callSide]
-      : starts[id] ?? ['x', 1, 0, pairLane]
+      : route ?? ['x', 1, 0, pairLane]
     if (callSide) this.dialogue = phoneCall(0, callSide, p.seed)
     this.axis = axis
     this.lane = lane

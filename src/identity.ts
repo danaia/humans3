@@ -67,6 +67,10 @@ const accessories = [
   ['#432e26', '#211c1a'],
   ['#f2e5cb', '#372126'],
   ['#dbd6c6', '#251b18'],
+  ['#3a2623', '#312622'],
+  ['#51372c', '#a1988c'],
+  ['#e3d8c9', '#201717'],
+  ['#543125', '#8a442c'],
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -102,7 +106,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   const [cadence, ratio, width, shift, twist, swing, flex, lean, lift, rise, support] = walks[style].map(
     (v, i) => mix(v, other[i], blend) * vary(0.94, 1.06),
   )
-  const feminine = [0, 3, 4, 7].includes(face)
+  const feminine = [0, 3, 4, 7, 8, 11].includes(face)
   const height = feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
   const scale = height / 1.75
   const legs = height * vary(0.476, 0.499)
@@ -195,7 +199,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     phase: rand(),
     cap: (face === 6 && outfit < 8) || outfit === 16,
     glasses: outfit < 8 ? face === 0 || face === 5 : outfit === 10 || outfit === 15,
-    bag: outfit < 8 ? face === 3 || face === 6 : outfit === 11 || outfit === 14,
+    bag: outfit < 8 ? face === 3 || face === 6 : outfit === 11 || outfit === 14 || outfit === 28,
   }
 }
 export type Person = ReturnType<typeof identity>

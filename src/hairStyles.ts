@@ -7,6 +7,7 @@ const firstCuts = ['bun', 'fade', 'quiff', 'bob', 'waves', 'sweep', 'crop', 'pon
 const otherCuts = [
   'sweep', 'lob', 'curls', 'crop', 'long', 'quiff', 'chignon', 'sweep', 'crop',
   'bob', 'waves', 'curls', 'lob', 'waves', 'fade', 'bun', 'crop',
+  'curls', 'sweep', 'quiff', 'waves',
 ] as const
 export const cuts = {
   crop: 'Crop', fade: 'Tapered coils', curls: 'Curls', sweep: 'Side sweep', quiff: 'Quiff',
@@ -178,7 +179,10 @@ export function shapeGroom(p: Person, data: Models, fit: ReturnType<typeof dimen
         points[j].multiplyScalar(.6).addScaledVector(points[j - 1], .2).addScaledVector(points[j + 1], .2)
       }
     }
-    return { r, value, widthScale: fringe ? .14 + .23 * r : wisp ? .065 : .84 + .29 * spread }
+    const tiePoint = pony && !fringe && !wisp ? 1 / 1.72 : 0
+    const mobility = pinned && !pony && !fringe && !wisp ? .25 : pony && (fringe || wisp) ? .6 : 1
+    return { r, value, tiePoint, mobility, widthScale: fringe ? .14 + .23 * r : wisp ? .065 : .84 + .29 * spread }
   }
-  return { nodes, width, points, lock, motion: pony ? .016 : loose ? .009 : pinned || crop ? .0005 : .002 }
+  const motion = pony ? .036 : loose ? (bob ? .015 : .023) : pinned ? .013 : crop ? .001 : coils ? .005 : .007
+  return { nodes, width, points, lock, motion }
 }

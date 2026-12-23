@@ -630,6 +630,7 @@ async function start() {
     else if (key === 'f') el('expand').click()
     else if (key === '?') dialog.showModal()
     else if (key === 'arrowright' || key === 'arrowleft') changePerson(key === 'arrowright' ? 1 : -1)
+    else if (key === '0') view('Portrait', walkers.findIndex(w => w.p.face === 8))
     else if (/^[1-9]$/.test(key)) select(+key - 1)
   })
   const pointers = new Map<number, T.Vector2>()
@@ -728,7 +729,9 @@ async function start() {
     renderFrame()
   }
   function renderFrame() {
-    accumulating = realism.render(scene, camera, camera.position.distanceTo(look), skeleton, !playing && !dirty)
+    accumulating = realism.render(
+      scene, camera, camera.position.distanceTo(look), skeleton, !playing && !dirty, actors[follow]?.face,
+    )
   }
   canvas.addEventListener('webglcontextrestored', refreshEffects)
   renderer.setAnimationLoop(draw)

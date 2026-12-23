@@ -10,7 +10,7 @@ import { pose } from '../src/walk.ts'
 
 const bytes = readFileSync(new URL('../public/heads.bin', import.meta.url))
 const data = unpack(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
-const atlas = { data, map: new Texture(), tones: data.faces.map(() => new Color()) }
+const atlas = { data, sheets: [4, 2].map(columns => ({ columns, map: new Texture() })), tones: data.faces.map(() => new Color()) }
 const camera = new PerspectiveCamera(32, 1, 0.04, 60)
 assert.equal(focalPixels(camera, 1600), focalPixels(camera, 1080))
 assert.equal(focalPixels(camera, 800), 2 * focalPixels(camera, 400))
@@ -76,5 +76,5 @@ for (const walker of people) {
   p.dispose()
 }
 assert.ok(totals[3] < totals[0] / 20)
-atlas.map.dispose()
+for (const sheet of atlas.sheets) sheet.map.dispose()
 console.log({ trianglesPerPerson: totals.map((n) => Math.round(n / people.length)) })

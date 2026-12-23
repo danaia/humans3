@@ -52,6 +52,9 @@ export function accessories(s: Skin, j: number, p: Person, data: Models) {
   const fitted = (x: number, y: number, z: number) => v(x * width, y * k, z * k)
   const eye = cy + 3500 * sy
   const front = cz + 11100 * sz
+  // The fitted surface ends at the lip margins. Back the small opening
+  // with a recessed mouth cavity so hair and scenery cannot show through.
+  s.ellipsoid(j, v(0, cy - 3500 * sy, cz + 8100 * sz), v(3400 * sx, 1550 * sy, 1250 * sz), '#301718', rot(), 10)
   if (p.glasses) {
     const frame = face === 0 ? '#231d1c' : '#48392c'
     for (const side of sides) {

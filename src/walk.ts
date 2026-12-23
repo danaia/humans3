@@ -287,24 +287,27 @@ export function pose(w: Walker) {
     face.nod += 0.125 * response - 0.053 * emphasis
   }
   const freeLook = 1 - Math.max(bend, pickup, read, Math.abs(scan))
+  const attention = w.attention
+  const turnWeight = freeLook * (w.callSide ? .55 : 1)
   const turnHead =
     motion.look * drive +
     0.026 * slow(16) +
     0.92 * scan -
     0.12 * read -
     0.18 * bend +
-    freeLook * w.attention.headYaw * (w.callSide ? 0.55 : 1)
+    turnWeight * attention.headYaw
   const nod =
     p.gaze +
     motion.nod * drive +
     0.027 * slow(17, 0.35) +
     read * 0.69 +
-    freeLook * w.attention.headDown +
+    freeLook * attention.headDown +
     bend * (0.53 + pitch * 0.6) +
     0.38 * pickup * (1 - bend) +
     face.nod
   const listen = w.dialogue ? -w.callSide * (0.072 + 0.038 * (1 - w.dialogue.speaking)) : 0
-  const headQ = rot(yaw + turnHead, nod, sway * 0.28 + 0.027 * slow(18, 0.43) + listen)
+  const cant = sway * .28 + .033 * slow(18, .43) + listen + turnWeight * attention.tilt
+  const headQ = rot(yaw + turnHead, nod, cant)
   // Residual gaze is relative to the rotating skull. As the head catches
   // up, the irises recenter instead of adding the same turn twice.
   const eyeYaw = freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
@@ -319,7 +322,14 @@ export function pose(w: Walker) {
   // segment shares the turn with the head, keeping the gaze independent
   // of the chest and carrying the chin forward when looking down.
   const neck = new V(0, p.neckRise, p.neckSet).applyQuaternion(chestQ).add(chest)
-  const neckQ = chestQ.clone().slerp(headQ, 0.43)
+  // Split the turn between the skull and the slower cervical response.
+  // Keep deliberate bends and phone poses on their authored paths.
+  const neckAim = rot(
+    yaw + turnHead + .72 * turnWeight * (attention.neckYaw - attention.headYaw),
+    nod + .72 * freeLook * (attention.neckDown - attention.headDown),
+    cant,
+  )
+  const neckQ = chestQ.clone().slerp(neckAim, .43)
   const head = new V(0, p.earRise - p.neckRise, p.headSet - p.neckSet).applyQuaternion(neckQ).add(neck)
   head.y -= 0.18 * rise
   const localQ = facing.clone().invert()

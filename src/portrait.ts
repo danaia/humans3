@@ -6,6 +6,22 @@ import type { Pose } from './walk'
 
 const phi = (1 + Math.sqrt(5)) / 2
 
+// In the same order as the fitted heads and the two texture sheets.
+const features: [iris: string, beard: number, hood: number][] = [
+  ['#663717', 0, .095],
+  ['#562b18', .86, .122],
+  ['#778268', .57, .168],
+  ['#3d291c', 0, .085],
+  ['#60402b', 0, .068],
+  ['#547888', .39, .174],
+  ['#452a19', .19, .11],
+  ['#6c8893', 0, .072],
+  ['#452718', 0, .14],
+  ['#567993', .75, .18],
+  ['#382215', .53, .128],
+  ['#778652', 0, .09],
+]
+
 // The five fields follow tools/bake_heads.mjs. All identities share these
 // signed byte buffers, including the change in lighting over a raised cheek.
 const actions = ['smile', 'press', 'lift', 'knit', 'jaw'] as const
@@ -36,7 +52,7 @@ function muscles(template: Int16Array, triangles: Uint16Array, fields: Int8Array
 }
 
 // Humans 2 stores positions in centimetres. Keep the common topology and
-// delta fields shared across all eight fits. See tools/bake_heads.mjs.
+// delta fields shared across all fits. See tools/bake_heads.mjs.
 export function unpack(buffer: ArrayBuffer) {
   const [vertices, indices, skinCount, roots, steps] = new Uint32Array(buffer, 0, 5)
   const triangles = new Uint16Array(buffer, 20, indices)
@@ -47,7 +63,7 @@ export function unpack(buffer: ArrayBuffer) {
     return field
   }
   const template = read(vertices * 10)
-  const faces = Array.from({ length: 8 }, () => {
+  const faces = Array.from({ length: features.length }, () => {
     const shape = read(vertices * 5),
       scalp = read(roots * 3)
     const [jaw, breadth] = read(2)
@@ -77,19 +93,18 @@ export function unpack(buffer: ArrayBuffer) {
 }
 export type Models = ReturnType<typeof unpack>
 
-export async function portraits() {
+// Keep each sheet at its native resolution. Each material samples just one.
+async function sheet(src: string, columns: number) {
   const image = new Image()
-  image.src = '/faces.jpg'
-  const [response] = await Promise.all([fetch('/heads.bin'), image.decode()])
-  if (!response.ok) throw Error('Unable to load the portrait model')
-  const buffer = await response.arrayBuffer()
+  image.src = src
+  await image.decode()
   const canvas = document.createElement('canvas')
   const w = (canvas.width = image.width),
     h = (canvas.height = image.height)
   const ctx = canvas.getContext('2d')!
   ctx.drawImage(image, 0, 0)
   const rgb = ctx.getImageData(0, 0, w, h).data
-  const tones = Array.from({ length: 8 }, (_, i) => {
+  const tones = Array.from({ length: columns * 2 }, (_, i) => {
     const c = new T.Color(0)
     for (const [x, y] of [
       [0.18, 0.52],
@@ -98,7 +113,9 @@ export async function portraits() {
       [0.72, 0.6],
       [0.5, 0.055],
     ]) {
-      const j = 4 * (Math.floor((((i % 4) + x) * w) / 4) + w * Math.floor(((Math.floor(i / 4) + y) * h) / 2))
+      const col = Math.floor((((i % columns) + x) * w) / columns)
+      const row = Math.floor(((Math.floor(i / columns) + y) * h) / 2)
+      const j = 4 * (col + w * row)
       c.add(new T.Color(rgb[j] / 255, rgb[j + 1] / 255, rgb[j + 2] / 255).convertSRGBToLinear())
     }
     return c.multiplyScalar(0.2)
@@ -107,7 +124,16 @@ export async function portraits() {
   map.flipY = false
   map.colorSpace = T.SRGBColorSpace
   map.needsUpdate = true
-  return { data: unpack(buffer), map, tones }
+  return { map, tones, columns }
+}
+
+export async function portraits() {
+  const [response, original, additions] = await Promise.all([
+    fetch('/heads.bin'), sheet('/faces.jpg', 4), sheet('/faces2.jpg', 2),
+  ])
+  if (!response.ok) throw Error('Unable to load the portrait model')
+  const data = unpack(await response.arrayBuffer())
+  return { data, sheets: [original, additions], tones: [...original.tones, ...additions.tones] }
 }
 export type Atlas = Awaited<ReturnType<typeof portraits>>
 
@@ -149,6 +175,7 @@ objectNormal += 2.*(w.x*smileNormal + w.y*pressNormal + w.z*liftNormal +
 // describe the skin projection and the local chart of each moving iris.
 const surface = `
 uniform vec3 skinTone, hairTone, irisTone;
+uniform vec4 tile;
 uniform vec3 aim;
 uniform float beard;
 float grain(vec3 p){
@@ -172,24 +199,67 @@ vec3 eyes(vec2 xy){
  return mix(iris,white,smoothstep(.88,1.08,r))*max(.1,shade)
     +vec3(.69,.8,1.)*(1.18*exp(-90.*dot(glint,glint))+.08*exp(-6.*dot(glint,glint)));
 }
+// The scans stop just below the lips. Borrow fine detail from this
+// person's own cheek or stubble, avoiding the lips and the adjacent tile.
+// Work in neutral head coordinates so the patch follows facial expressions.
+vec3 skinDetail(vec2 coord, float stubble, float level) {
+ vec2 cheek = vec2(.072,.442) + coord * vec2(.18,.18);
+ vec2 jaw = vec2(.08,.75) + coord * vec2(.182,.21);
+ vec2 uv = tile.xy + tile.zw * mix(cheek, jaw, stubble);
+ vec3 fine = textureLod(map,uv,level).rgb;
+ vec3 broad = textureLod(map,uv,3.4).rgb;
+ return clamp((fine+.015)/(broad+.015),.38,1.95);
+}
+vec3 wrappedDetail(float stubble, float level){
+ // Measure distance around the jaw rather than flattening the sides.
+ // Stagger the two samples so neither mirrored edge forms a visible seam.
+ float arc=9.7*atan(guide.x,guide.z-1.);
+ vec2 p=vec2(arc,-guide.y + .48*(10.-guide.z));
+ p+=.09*sin(p.yx*2.4)+.035*sin(p*5.13);
+ vec2 a=abs(fract(p*vec2(.211,.175)+.13)*2.-1.);
+ vec2 b=abs(fract(p*vec2(.211,.175)+.38)*2.-1.);
+ vec2 edge=abs(a-.5);
+ float t=smoothstep(.21,.49,max(edge.x,edge.y));
+ return mix(skinDetail(a,stubble,level),skinDetail(b,stubble,level),.22+.56*t);
+}
 vec3 complexion(){
  if(field.w<-.5)return eyes(vMapUv);
  vec3 pigment=texture2D(map,vMapUv).rgb;
- vec3 tone=mix(skinTone,pigment,field.x);
+
  // Keep pores, freckles and stubble locked to the moving surface.
  float x=abs(guide.x),y=guide.y,z=guide.z;
- float close=1.-smoothstep(.07,.15,length(fwidth(guide.xyz)));
+ float footprint=length(fwidth(guide.xyz));
+ float close=1.-smoothstep(.07,.15,footprint);
+ // Cancel broad photographic shadows along the cheeks before applying
+ // scene lighting. Keep the contrast of individual freckles and pores.
+ float side=smoothstep(2.7,4.1,x)*smoothstep(-5.8,-2.9,y)*(1.-smoothstep(1.4,2.9,y));
+ float jaw=smoothstep(3.48,5.25,-y+.36*max(x-2.,0.));
+ vec3 fill=skinTone;
+ if(close>0. && (side+jaw)>0. && z>3.){
+   float stubble=step(.3,beard)*step(y,-1.5);
+   float coverage=max(side,jaw)*smoothstep(3.,6.5,z)*close;
+   float level=clamp(log2(footprint*28.),0.,3.4);
+   vec3 detail=wrappedDetail(stubble,level);
+   // Taper to zero where the two source regions meet.
+   float strength=mix(.72,.56,step(.3,beard))+.46*stubble*jaw;
+   strength*=mix(1.,smoothstep(0.,1.35,abs(y+1.5)),step(.3,beard));
+   fill*=mix(vec3(1.),detail,coverage*strength);
+   vec3 broad=textureLod(map,vMapUv,4.).rgb;
+   vec3 lift=clamp((skinTone+.02)/(broad+.02),1.,1.85);
+   pigment*=mix(vec3(1.),lift,.92*side*close);
+ }
+ vec3 tone=mix(fill,pigment,field.x);
  float pore=(grain(floor(guide.xyz*21.))-.5)*close;
  float speck=grain(floor(guide.xyz*6.2));
  float front=smoothstep(5.,8.,z);
  float lid=bell(vec2((x-3.17)*.68,(y-4.04)*4.4));
  float crease=bell(vec2((x-3.23)*.79,(y-4.46-.135*sin(2.34*x))*8.8));
  float cheek=bell(vec2((x-4.48)*.46,(y-.74)*.56));
- float flush=.5*cheek*front+.63*smoothstep(7.05,8.4,x);
+ float flush=.22*cheek*front+.48*smoothstep(7.05,8.4,x);
  tone*=vec3(1.+.095*flush,1.-.19*flush,1.-.165*flush);
  tone*=1.-front*(.4*lid+.24*crease+.13*bell(vec2((x-3.1)*.74,(y-2.8)*4.)));
  tone*=1.+.12*pore+.09*close*(speck-.5)-step(.988,speck)*.21*cheek*close;
- float stub=guide.w*beard*(1.-.47*field.x);
+ float stub=max(guide.w,.78*jaw*smoothstep(6.,9.,z))*beard*(1.-.47*field.x);
  tone=mix(tone,hairTone*.75,stub*(.44+.31*pore+.16*speck));
  tone=mix(tone,hairTone,.42*field.w);
  float arc=4.045-.27*(x-3.17)*(x-3.17);
@@ -199,7 +269,11 @@ vec3 complexion(){
 }
 `
 export function portrait(p: Person, atlas: Atlas) {
-  const { data, map, tones } = atlas
+  const { data, sheets, tones } = atlas
+  const firstCount = sheets[0].columns * 2
+  const { map, columns } = sheets[p.face < firstCount ? 0 : 1]
+  const cell = p.face % firstCount
+  const col = cell % columns, row = Math.floor(cell / columns)
   const { vertices, skinCount, triangles, template } = data
   const { shape } = data.faces[p.face]
   const fit = dimensions(p, data)
@@ -259,13 +333,13 @@ export function portrait(p: Person, atlas: Atlas) {
       smooth(1.58, 0.96, Math.abs(u - 3.2)) *
       smooth(8, 9.3, z)
     const cavity = (0.12 + 0.88 * ao ** 0.56) * (1 - lashes * (p.feminine ? 0.9 : 0.75)) * (1 - 0.48 * lower)
-    const shadow = 1 - 0.27 * smooth(-4, -7, y) * smooth(11, 6, z)
+    const shadow = 1 - 0.19 * smooth(-5, -7.7, y) * smooth(9.5, 5, z)
     chart.set([x, y, z, template[a + 6] / 1000], 4 * i)
     const scalp = (template[a + 4] / 1000) * smooth(-5.2, -3.7, y)
     const brow = template[a + 5] / 1000
     field.set([atlasWeight, cavity * shadow, scalp, brow * (1 - 0.18 * fade)], 4 * i)
     uv.set(
-      [((p.face % 4) + clamp(h, 0.005, 0.995)) / 4, (Math.floor(p.face / 4) + clamp(v, 0.005, 0.995)) / 2],
+      [(col + clamp(h, 0.005, 0.995)) / columns, (row + clamp(v, 0.005, 0.995)) / 2],
       2 * i,
     )
   }
@@ -282,13 +356,12 @@ export function portrait(p: Person, atlas: Atlas) {
   const aim = new T.Vector3()
   const expression = new T.Vector4(0, 0, 0, 0)
   const jawBias = new T.Vector2()
-  const iris = ['#663717', '#562b18', '#778268', '#3d291c', '#60402b', '#547888', '#452a19', '#6c8893'][
-    p.face
-  ]
+  const [iris, beard, hood] = features[p.face]
   const mat = new T.MeshStandardMaterial({ map, roughness: 0.68 })
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
-      beard: { value: [0, 0.86, 0.57, 0, 0, 0.39, 0.19, 0][p.face] },
+      beard: { value: beard },
+      tile: { value: new T.Vector4(col / columns, row / 2, 1 / columns, .5) },
       skinTone: { value: tones[p.face] },
       hairTone: { value: new T.Color(p.hair) },
       irisTone: { value: new T.Color(iris) },
@@ -326,7 +399,6 @@ export function portrait(p: Person, atlas: Atlas) {
   const direction = new T.Vector3(),
     inverse = new T.Quaternion()
   const interval = 3.2 + seed() * 2.35
-  const hood = [0.095, 0.122, 0.168, 0.085, 0.068, 0.174, 0.11, 0.072][p.face]
   function update(a: Pose) {
     mesh.position.copy(a.head)
     mesh.quaternion.copy(a.headQ)

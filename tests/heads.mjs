@@ -1,15 +1,20 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { Color, Texture, Vector3 } from 'three'
+import { Color, Quaternion, Texture, Vector3 } from 'three'
 import { population } from '../src/crowd.ts'
 import { pose } from '../src/walk.ts'
+import { hairMotion } from '../src/hairMotion.ts'
 import { cuts, haircut } from '../src/hairStyles.ts'
 import { crown, chin } from '../src/identity.ts'
 import { dimensions, portrait, unpack } from '../src/portrait.ts'
 
 const bytes = readFileSync(new URL('../public/heads.bin', import.meta.url))
 const data = unpack(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
-const atlas = { data, map: new Texture(), tones: data.faces.map(() => new Color()) }
+const atlas = { data, sheets: [4, 2].map(columns => ({ columns, map: new Texture() })), tones: data.faces.map(() => new Color()) }
+assert.equal(data.faces.length, 12)
+for (const [i, face] of data.faces.entries()) {
+  for (const other of data.faces.slice(0, i)) assert.notDeepEqual(face.shape, other.shape)
+}
 assert.ok(data.triangles.every((i) => i < data.vertices))
 for (const name of ['smile', 'press', 'lift', 'knit', 'jaw']) {
   for (const field of [name, name + 'Normal']) {
@@ -23,7 +28,11 @@ const golden = (1 + Math.sqrt(5)) / 2
 const ratios = []
 let attachments = 0
 for (const seed of [1, 3]) {
-  for (const walker of population(seed)) {
+  const crowd = population(seed)
+  assert.equal(crowd.length, 29)
+  assert.deepEqual(crowd.slice(25).map(w => w.p.face), [8, 9, 10, 11])
+  assert.ok(crowd.slice(25).every(w => !w.station && w.speed > 0))
+  for (const walker of crowd) {
     const { p } = walker
     const { jaw, top, breadth, scalp } = data.faces[p.face]
     const { sx, sy, sz, cy, cz, nape } = dimensions(p, data)
@@ -36,6 +45,7 @@ for (const seed of [1, 3]) {
     assert.ok((width - measured) * (width - height / golden) < 0)
     ratios.push(height / width)
     const head = portrait(p, atlas)
+    assert.equal(head.mesh.material.map, atlas.sheets[p.face < 8 ? 0 : 1].map)
     for (const [name, attr] of Object.entries(data.expressions)) {
       assert.equal(head.mesh.geometry.getAttribute(name), attr, 'Expression buffer should be shared')
     }
@@ -117,6 +127,7 @@ for (const style of Object.keys(cuts)) {
   for (let i = 0; i < data.roots; i++) {
     const j = i * roots.count / data.roots
     const k = i * original.length / data.roots
+    assert.equal(g.attributes.flex.getX(j), 0)
     assert.equal(roots.getX(j), original[k])
     assert.equal(roots.getY(j), original[k + 1])
     assert.equal(roots.getZ(j), original[k + 2])
@@ -137,11 +148,49 @@ for (const style of Object.keys(cuts)) {
     }
   }
 }
+// Hair should move during a glance with no gait or translation, hold
+// perfectly while paused, then settle and reset across a route wrap.
+const motion = hairMotion()
+const turn = { time: 0, head: new Vector3(), headQ: new Quaternion() }
+const axis = new Vector3(0, 1, 0)
+for (let i = 0; i <= 18; i++) {
+  turn.time = i / 60
+  turn.headQ.setFromAxisAngle(axis, Math.max(0, i - 3) * .04)
+  motion.update(turn, .036)
+}
+const offset = motion.sway.clone()
+assert(offset.length() > .002 && offset.length() <= .0541)
+motion.update(turn, .036)
+assert(motion.sway.equals(offset))
+for (let i = 0; i < 120; i++) {
+  turn.time += 1 / 60
+  motion.update(turn, .036)
+}
+assert(motion.sway.length() < .0001)
+turn.head.z = 15
+turn.time += .016
+motion.update(turn, .036)
+assert.equal(motion.sway.length() + motion.lag.length(), 0)
+// Compare the same walk sampled at different display rates.
+function range(hz) {
+  const walker = population(1)[7]
+  const response = hairMotion()
+  const positions = []
+  for (let step = 0; step < 360; step++) {
+    walker.tick(1 / 120, [])
+    if (step % (120 / hz)) continue
+    response.update(pose(walker), .036)
+    positions.push(response.sway.x - response.lag.x)
+  }
+  return Math.max(...positions) - Math.min(...positions)
+}
+const travel = [30, 60, 120].map(range)
+assert(Math.min(...travel) > .01 && Math.max(...travel) - Math.min(...travel) < .004)
 head.hair.reset()
 assert.equal(head.hair.style, initialCut)
 assert.equal(head.hair.density, 100)
 assert.deepEqual(hair.geometry.attributes.position.array, original)
 head.dispose()
-atlas.map.dispose()
+for (const sheet of atlas.sheets) sheet.map.dispose()
 assert.ok(Math.max(...ratios) - Math.min(...ratios) > 0.06)
 console.log({ portraits: ratios.length, attachments })

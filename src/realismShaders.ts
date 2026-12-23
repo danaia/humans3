@@ -53,8 +53,9 @@ export const occlusion = shared + /* glsl */ `
 export const resolve = shared + /* glsl */ `
   uniform sampler2D colorMap, ambientMap, historyMap;
   uniform float feedback, shading;
-  uniform bool still;
-  uniform mat4 reprojection;
+  uniform bool still, trackHead;
+  uniform vec3 headCenter;
+  uniform mat4 reprojection, headReprojection;
 
   // Depth-weighted upsampling prevents a dark fringe on the sky and walls.
   float ambient(float z) {
@@ -80,6 +81,13 @@ export const resolve = shared + /* glsl */ `
     // filtering across a silhouette or resizing the image preserves coverage.
     float inverseDepth = -1. / p.z;
     vec4 oldClip = reprojection * vec4(p, 1.);
+    if (trackHead) {
+      // Fade to camera motion at the neck and outer hair. Depth and colour
+      // rejection still handle blinking, loose ends and crossing objects.
+      vec3 delta = p - headCenter;
+      float weight = 1. - smoothstep(.015625, .0361, dot(delta, delta));
+      oldClip = mix(oldClip, headReprojection * vec4(p, 1.), weight);
+    }
     vec2 uv = .5 + .5 * oldClip.xy / max(.001, oldClip.w);
     if (still && feedback > 0.) {
       vec4 history = textureLod(historyMap, coord, 0.);
@@ -113,7 +121,7 @@ export const resolve = shared + /* glsl */ `
 
 export const lens = shared + /* glsl */ `
   uniform sampler2D image;
-  uniform float focusDistance, aperture, glow, exposure, amount;
+  uniform float focusDistance, aperture, glow, exposure, amount, reconstruction;
 
   vec3 defocus(vec4 center) {
     // A broad in-focus zone keeps a walking pair or a tilted phone readable.
@@ -125,7 +133,9 @@ export const lens = shared + /* glsl */ `
     float angle = 6.2831853 * noiseAt(gl_FragCoord.xy);
     vec2 dir = vec2(cos(angle), sin(angle));
     vec4 sum = vec4(center.rgb, 1.);
-    int count = fast ? 6 : 12;
+    // Small circles only cover a few texels. Save the full spiral for
+    // broad blur, where sparse taps produce visible rings.
+    int count = radius < 1.5 ? 4 : (fast ? 6 : 12);
     for (int i = 0; i < 12; i++) {
       if (i >= count) break;
       vec2 offset = dir * radius * sqrt((float(i) + .5) / float(count));
@@ -149,12 +159,18 @@ export const lens = shared + /* glsl */ `
     return min(x, .56) + .44 * excess / (.44 + excess);
   }
   void main() {
-    vec4 center = textureLod(image, coord, 0.);
+    // A mild cubic remap preserves fine edges during Retina enlargement
+    // with one bilinear fetch. Reconstruct colour and depth at the same UV.
+    vec2 f = fract(coord / pixel - .5);
+    vec2 uv = coord + (smoothstep(0., 1., f) - f) * pixel * reconstruction;
+    vec4 center = textureLod(image, uv, 0.);
     vec3 c = defocus(center);
     // Use the history pyramid for soft highlight diffusion at two scales.
-    vec3 nearLight = textureLod(image, coord, 2.5).rgb;
-    vec3 farLight = textureLod(image, coord, 4.5).rgb;
-    c += glow * (.26 * max(nearLight - .52, 0.) + .21 * max(farLight - .37, 0.));
+    if (glow > 0.) {
+      vec3 nearLight = textureLod(image, coord, 2.5).rgb;
+      vec3 farLight = textureLod(image, coord, 4.5).rgb;
+      c += glow * (.26 * max(nearLight - .52, 0.) + .21 * max(farLight - .37, 0.));
+    }
     vec2 edge = coord - .5;
     c *= 1. - .46 * dot(edge, edge);
     c = film(c);

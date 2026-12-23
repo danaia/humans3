@@ -104,6 +104,7 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
   return {
     group,
     hair: person.hair!,
+    face: person.face,
     update,
     get head() {
       return a.head

@@ -17,6 +17,7 @@ function reaction(temperament, patience) {
   a.notice(0, 0, 7, 1, 0.55, 0.1, 0.9)
   for (let i = 0; i < 10; i++) a.tick(dt)
   assert.ok(a.yaw > 0.4 && a.headYaw < 0.13, 'Eyes should lead the head')
+  assert.ok(a.neckYaw > 0 && a.neckYaw < a.headYaw, 'Neck should follow the skull')
   const lead = a.yaw - a.headYaw
   for (let i = 0; i < 50; i++) a.tick(dt)
   assert.ok(a.headYaw > 0.25 && a.yaw - a.headYaw < lead, 'Eyes should recenter')
@@ -29,6 +30,28 @@ function reaction(temperament, patience) {
 const relaxed = reaction('Easygoing', 0.9)
 const hurried = reaction('In a hurry', 0.1)
 assert.ok(relaxed.smile > hurried.smile && hurried.press > relaxed.press)
+
+// On a clear path a walker occasionally checks the pavement or looks
+// across the street, then lets the neck and head return to neutral.
+const casual = new Attention(walker.p)
+const repeated = new Attention(walker.p)
+let down = 0, aside = 0, tilt = 0, centered = 0
+for (let i = 0; i < 30 / dt; i++) {
+  for (const a of [casual, repeated]) {
+    if (i % 10 === 0) a.notice(i * dt, 0, -1, 0, 0, 0, 0)
+    const last = a.headDown
+    a.tick(dt)
+    assert.ok(Math.abs(a.headDown - last) < 1.7 * dt, 'Abrupt downward glance')
+  }
+  assert.equal(casual.headYaw, repeated.headYaw)
+  assert.equal(casual.neckDown, repeated.neckDown)
+  down = Math.max(down, casual.headDown)
+  aside = Math.max(aside, Math.abs(casual.headYaw))
+  tilt = Math.max(tilt, Math.abs(casual.tilt))
+  if (Math.hypot(casual.headYaw, casual.headDown) < .03) centered += dt
+}
+assert.ok(down > .19 && down < .36 && aside > .21 && aside < .55)
+assert.ok(tilt > .015 && centered > 8, 'Missing lateral tilt or quiet intervals')
 
 // Idle thoughts vary in time and replay exactly, including after a pause.
 const idle = new Attention(walker.p)

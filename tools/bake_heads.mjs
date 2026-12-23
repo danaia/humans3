@@ -26,6 +26,7 @@ try {
   const page = await browser.newPage()
   await page.route('**/fit', (r) => r.fulfill({ contentType: 'text/html', body: '<html></html>' }))
   await page.route('**/sheet.jpg', (r) => r.fulfill({ path: join(out, 'faces.jpg') }))
+  await page.route('**/sheet2.jpg', (r) => r.fulfill({ path: join(out, 'faces2.jpg') }))
   await page.goto(server.resolvedUrls.local[0] + 'fit')
   await page.addScriptTag({ path: join(root, 'node_modules/delaunator/delaunator.min.js') })
   const encoded = await page.evaluate(bake)
@@ -128,13 +129,19 @@ async function bake() {
   const c = document.createElement('canvas')
   c.width = c.height = 720
   const ctx = c.getContext('2d', { willReadFrequently: true })
-  const w = image.width / 4
-  for (let f = 0; f < 8; f++) {
+  for (let f = 0; f < 12; f++) {
+    if (f === 8) {
+      image.src = '/sheet2.jpg'
+      await image.decode()
+    }
+    const columns = f < 8 ? 4 : 2
+    const w = image.width / columns, h = image.height / 2
+    const cell = f % 8
     // The original atlas crops each face very closely. Padding gives the
     // detector room for the forehead and jaw. Store UVs in the unpadded cell.
     ctx.fillStyle = '#94807a'
     ctx.fillRect(0, 0, 720, 720)
-    ctx.drawImage(image, (f % 4) * w, Math.floor(f / 4) * w, w, w, 140, 140, 440, 440)
+    ctx.drawImage(image, (cell % columns) * w, Math.floor(cell / columns) * h, w, h, 140, 140, 440, 440)
     const pts = await detect(c)
     const { coeff, values, template: control, observed } = fitPhoto(b, pts)
     // The tightly cropped atlas has no jaw outline. Apply the studio's
@@ -148,6 +155,10 @@ async function bake() {
       [61, 48, 47, 44, 62, 58, 62],
       [54, 52, 59, 47, 48, 45, 29],
       [41, 54, 55, 53, 43, 53, 30],
+      [51, 48, 66, 65, 54, 43, 58],
+      [72, 57, 48, 42, 60, 57, 65],
+      [58, 55, 51, 51, 56, 64, 31],
+      [39, 46, 57, 51, 44, 49, 36],
     ][f]
     const rest = edit(b.base, sample(b.base, b.modes, coeff), {
       ...values,
@@ -163,7 +174,7 @@ async function bake() {
     b.pose(
       rest,
       {
-        ...both('mouthSmile', [0.13, 0.07, 0.02, 0.09, 0.16, 0.035, 0.06, 0.1][f]),
+        ...both('mouthSmile', [0.13, 0.07, 0.02, 0.09, 0.16, 0.035, 0.06, 0.1, 0.12, 0.04, 0.065, 0.11][f]),
         ...both('eyeSquint', 0.15),
         ...both('eyeBlink', 0.11 + (values.hood - 45) * 0.003),
       },

@@ -19,6 +19,15 @@ export class Attention {
   private heldUp = 0
   private follow = 0
   private lower = 0
+  private nextGlance: number
+  private glanceAt = -10
+  private glanceIndex = 0
+  private glanceYaw = 0
+  private glanceDown = 0
+  private glanceHold = 0
+  neckYaw = 0
+  neckDown = 0
+  tilt = 0
   private readonly warmth: number
   private readonly expressiveness: number
   private readonly restless: number
@@ -34,6 +43,7 @@ export class Attention {
 
   constructor(private readonly p: Person) {
     const hurry = p.temperament === 'In a hurry'
+    this.nextGlance = .38 + 2.4 * p.phase
     this.considerAt = Math.max(0, 1.3 + 3.5 * noise(1, p.seed + 756))
     this.warmth = clamp(
       0.15 + 0.56 * p.patience + 0.23 * noise(1, p.seed + 719) + (p.temperament === 'Easygoing' ? 0.21 : 0),
@@ -89,17 +99,28 @@ export class Attention {
         }
       }
     }
-    // Hold a fixation for a while, rather than sampling a new direction
-    // each frame. Turns and real people take priority over casual glances.
-    const beat = t * (0.36 + 0.21 * this.restless) + p.phase
-    const n = Math.floor(beat)
-    const glance = noise(n, p.seed + 486)
-    const dwell = smooth(0.05, 0.12, beat - n) * smooth(0.81, 0.65, beat - n)
-    const free = dwell * this.restless * (1 - smooth(0.04, 0.33, Math.abs(turn)))
-    const aside = 0.21 * glance * free
-    const check = 0.135 * free * smooth(0.22, 0.9, noise(n, p.seed + 487))
-    this.target = mix(turn + aside, bearing, interest)
-    this.below = mix(check, down, interest)
+    // Choose a point to look at, hold it and return to the route. The
+    // interval includes quiet stretches with no independent head motion.
+    if (t >= this.nextGlance) {
+      const i = this.glanceIndex++
+      this.glanceAt = t
+      const side = noise(i, p.seed + 486)
+      const ground = noise(i, p.seed + 487) < -.03
+      // Check the pavement a few steps ahead, or look across the street.
+      // Side glances can land above or below eye level.
+      this.glanceYaw = ground ? .26 * side : Math.sign(side) * (.33 + .39 * Math.abs(side))
+      this.glanceDown = ground
+        ? .41 + .105 * noise(i, p.seed + 488)
+        : .025 + .18 * noise(i, p.seed + 488)
+      this.glanceHold = (ground ? .69 : .94) + .27 * noise(i, p.seed + 489)
+      const rest = (1.75 + 1.03 * noise(i, p.seed + 485)) / this.restless
+      this.nextGlance = t + this.glanceHold + .32 + rest
+    }
+    const dwell = pulse(t - this.glanceAt, .14, this.glanceHold, this.glanceHold + .32)
+    const free = dwell * (1 - smooth(.04, .3, Math.abs(turn))) *
+      (1 - smooth(.015, .27, Math.max(interest, risk)))
+    this.target = mix(turn + this.glanceYaw * free, bearing, interest)
+    this.below = mix(this.glanceDown * free, down, interest)
   }
 
   tick(dt: number, obstruction = 0) {
@@ -114,6 +135,13 @@ export class Attention {
     const change = this.follow * (0.6 + 0.13 * this.p.attention) - this.headYaw
     this.headYaw += clamp(change * neck, -1.62 * dt, 1.62 * dt)
     this.headDown = mix(this.headDown, this.lower * 0.68, neck)
+    // The base of the neck catches up after the skull and releases last.
+    // A little lateral flexion follows a glance, especially when listening.
+    const settle = 1 - Math.exp(-dt * (5.5 + 2 * this.p.agility))
+    this.neckYaw = mix(this.neckYaw, this.headYaw, settle)
+    this.neckDown = mix(this.neckDown, this.headDown, settle)
+    const cant = -.13 * this.neckYaw + .13 * this.neckDown * (this.p.phase < .5 ? -1 : 1)
+    this.tilt = mix(this.tilt, clamp(cant, -.086, .086), settle)
     // A predicted near miss is brief. Having to shorten a step or wait
     // builds frustration more slowly and can last even at zero velocity.
     this.concern = mix(this.concern, this.risk, 1 - Math.exp(-dt * 12))

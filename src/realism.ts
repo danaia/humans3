@@ -59,6 +59,8 @@ export class RealismRenderer {
   private next = historyBuffer()
   private readonly projection = new T.Matrix4()
   private readonly previousVP = new T.Matrix4()
+  private readonly previousHeadVP = new T.Matrix4()
+  private lastHead?: T.Object3D
   private readonly size = new T.Vector2()
   private frame = 0
   private readonly common = {
@@ -76,6 +78,9 @@ export class RealismRenderer {
     ambientMap: { value: this.ambient.texture },
     historyMap: { value: this.previous.texture },
     reprojection: { value: new T.Matrix4() },
+    headReprojection: { value: new T.Matrix4() },
+    headCenter: { value: new T.Vector3() },
+    trackHead: { value: false },
     feedback: { value: 0 },
     still: { value: false },
     shading: { value: 0 },
@@ -84,6 +89,7 @@ export class RealismRenderer {
     ...this.common,
     image: { value: this.next.texture },
     focusDistance: { value: 1 },
+    reconstruction: { value: 0 },
     aperture: { value: 0 },
     exposure: { value: 1 },
     glow: { value: 0 },
@@ -97,6 +103,7 @@ export class RealismRenderer {
 
   reset() {
     this.frame = 0
+    this.lastHead = undefined
   }
 
   private pass(material: T.ShaderMaterial, target: T.WebGLRenderTarget | null) {
@@ -106,7 +113,10 @@ export class RealismRenderer {
   }
 
   // Returns true until a paused image has enough subpixel samples.
-  render(scene: T.Scene, camera: T.PerspectiveCamera, focusDistance: number, keepSharp = false, still = false) {
+  render(
+    scene: T.Scene, camera: T.PerspectiveCamera, focusDistance: number,
+    keepSharp = false, still = false, head?: T.Object3D,
+  ) {
     const { renderer, settings, common } = this
     const amount = T.MathUtils.clamp(settings.strength / 100, 0, 1)
     if (!this.supported || !amount) {
@@ -131,7 +141,10 @@ export class RealismRenderer {
     common.fast.value = settings.quality === 'Fast'
     const [jx, jy] = samples[common.phase.value]
     this.projection.copy(p)
+    // Only the camera jitter changes between samples of a paused frame.
+    const autoUpdate = renderer.shadowMap.autoUpdate
     try {
+      if (still && this.frame > 0) renderer.shadowMap.autoUpdate = false
       p.elements[8] += jx / (8 * w)
       p.elements[9] += jy / (8 * h)
       camera.projectionMatrixInverse.copy(p).invert()
@@ -139,6 +152,7 @@ export class RealismRenderer {
       renderer.render(scene, camera)
     } finally {
       // Picking and camera controls must never see the jittered projection.
+      renderer.shadowMap.autoUpdate = autoUpdate
       p.copy(this.projection)
       camera.projectionMatrixInverse.copy(p).invert()
       renderer.setRenderTarget(null)
@@ -147,13 +161,25 @@ export class RealismRenderer {
     u.shading.value = amount * settings.shadows / 100
     if (u.shading.value) this.pass(this.ao, this.ambient)
     u.reprojection.value.multiplyMatrices(this.previousVP, camera.matrixWorld)
+    // Map view space through the head's local coordinates into the previous
+    // frame. The matrix is current after the scene draw, even without shadows.
+    u.trackHead.value = !!head && head === this.lastHead && !still
+    if (head && u.trackHead.value) {
+      u.headCenter.value.setFromMatrixPosition(head.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+      u.headReprojection.value.copy(head.matrixWorld).invert().multiply(camera.matrixWorld)
+        .premultiply(this.previousHeadVP)
+    }
     u.still.value = still
     u.feedback.value = Math.min(still ? 1 : .86, this.frame / (this.frame + 1))
     u.historyMap.value = this.previous.texture
     this.pass(this.temporal, this.next)
     this.previousVP.multiplyMatrices(p, camera.matrixWorldInverse)
 
+    this.lastHead = head
+    if (head) this.previousHeadVP.multiplyMatrices(this.previousVP, head.matrixWorld)
+
     const f = this.finish.uniforms
+    f.reconstruction.value = Math.min(.68, 1.8 * (1 - w / this.size.x))
     f.image.value = this.next.texture
     f.focusDistance.value = Math.max(camera.near, focusDistance)
     f.aperture.value = keepSharp ? 0 : settings.focus / 100

@@ -45,7 +45,7 @@ const men: Look[] = [
   ['hoodie', 'cargo', '#513d35', '#292a2c'],
 ]
 
-// These seven roles have fixed faces. Keep the seated reader in trousers.
+// These roles have fixed faces. Keep the seated reader in trousers.
 const roles: Look[] = [
   ['blouse', 'pleats', '#f2e5d1', '#9c7f65'],
   ['tee', 'jeans', '#39393b', '#2a3449'],
@@ -54,6 +54,10 @@ const roles: Look[] = [
   ['hoodie', 'cargo', '#254339', '#4c4947'],
   ['mock', 'tailored', '#57453b', '#bc9e81'],
   ['puffer', 'jeans', '#222c41', '#393d44'],
+  ['mock', 'wide', '#853d38', '#d8c4a2'],
+  ['field', 'jeans', '#3f5456', '#292e36'],
+  ['hoodie', 'cargo', '#9d6843', '#373937'],
+  ['blouse', 'tailored', '#728277', '#493532'],
 ]
 
 export function outfitFor(feminine: boolean, outfit: number) {

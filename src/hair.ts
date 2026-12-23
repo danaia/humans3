@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { smooth, type Person } from './identity'
+import { hairMotion } from './hairMotion'
 import { indexLevels } from './lod'
 import type { Models, dimensions } from './portrait'
 import type { Pose } from './walk'
@@ -12,7 +13,8 @@ const vertexShader = `
 attribute vec3 tangent;
 attribute vec4 strand;
 uniform float width, detail;
-uniform vec2 sway;
+attribute float flex;
+uniform vec3 sway, lag;
 varying vec3 along, radial, viewDir;
 varying vec4 lock;
 void main(){
@@ -27,8 +29,16 @@ void main(){
  float freeEnd=smoothstep(.0,.12,t);
  float spread=.64+fine*(.32+t*(.28+.89*step(.974,r)));
  vec3 p=position+offset*width*spread*abs(strand.x)*fade*freeEnd;
- p.xz+=sway*t*t*(.67+.66*strand.z);
- vec3 axis=normalize(tangent+fade*(.048+.036*fine)*offset);
+ // As in Humans 2, the tip trails the bend. Neighbouring locks share
+ // most of the response, with a small timing difference between bundles.
+ float delay=flex*(.52+.75*strand.w+.23*strand.z);
+ vec3 bend=(sway-delay*lag)*(.64+.48*strand.w+.24*strand.z);
+ // Reduce inward travel near the cheek and neck, retaining tangential motion.
+ vec2 outDir=p.xz*inversesqrt(dot(p.xz,p.xz)+.00001);
+ float protect=1.-smoothstep(.074,.125,length(p.xz));
+ bend.xz-=outDir*min(0.,dot(outDir,bend.xz))*.94*protect;
+ p+=bend*flex*flex;
+ vec3 axis=normalize(tangent+flex*8.*bend+fade*(.048+.036*fine)*offset);
  along=mat3(modelMatrix)*axis;
  radial=mat3(modelMatrix)*normalize((p-vec3(0.,.026,-.009))*vec3(1.,.82,.86));
  viewDir=cameraPosition-(modelMatrix*vec4(p,1.)).xyz;
@@ -119,16 +129,18 @@ function buildHair(p: Person, data: Models, fit: ReturnType<typeof dimensions>, 
   // Only positions require full precision. Normalized attributes save
   // bandwidth when the same ribbons are instanced for portrait detail.
   const tangents = new T.BufferAttribute(new Int16Array(positions.length), 3, true)
+  const flex = new T.BufferAttribute(new Uint8Array(positions.length / 3), 1, true)
   const tags = new T.BufferAttribute(new Int16Array(roots * nodes * 8), 4, true)
   const { indices, ranges } = ribbonLevels(roots, nodes)
   const dir = new T.Vector3()
   for (let i = 0; i < roots; i++) {
-    const { r, value, widthScale } = lock(i)
+    const { r, value, widthScale, tiePoint, mobility } = lock(i)
     for (let j = 0; j < nodes; j++) {
       const n = (i * nodes + j) * 2
       dir.subVectors(points[Math.min(nodes - 1, j + 1)], points[Math.max(0, j - 1)]).normalize()
       for (let side = 0; side < 2; side++) {
         points[j].toArray(positions, 3 * (n + side))
+        flex.setX(n + side, mobility * Math.max(0, (j / (nodes - 1) - tiePoint) / (1 - tiePoint)))
         tangents.setXYZ(n + side, dir.x, dir.y, dir.z)
         tags.setXYZW(n + side, (side * 2 - 1) * widthScale / 1.14, j / (nodes - 1), r, value)
       }
@@ -137,6 +149,7 @@ function buildHair(p: Person, data: Models, fit: ReturnType<typeof dimensions>, 
   g.setAttribute('position', new T.BufferAttribute(positions, 3))
   g.setAttribute('tangent', tangents)
   g.setAttribute('strand', tags)
+  g.setAttribute('flex', flex)
   g.setIndex(new T.BufferAttribute(indices, 1))
   g.setDrawRange(0, ranges[0].count)
   g.instanceCount = 1
@@ -146,14 +159,15 @@ function buildHair(p: Person, data: Models, fit: ReturnType<typeof dimensions>, 
 export function groom(p: Person, data: Models, fit: ReturnType<typeof dimensions>) {
   const original = haircut(p)
   let current = buildHair(p, data, fit, original)
-  const sway = new T.Vector2()
+  const motion = hairMotion()
   const uniforms = {
     fade: { value: 1 },
     width: { value: current.width },
-    sway: { value: sway },
+    sway: { value: motion.sway },
+    lag: { value: motion.lag },
     detail: { value: 0 },
     pigment: { value: new T.Color(p.hair) },
-    silver: { value: p.face === 5 ? 0.18 : 0 },
+    silver: { value: p.face === 9 ? 0.68 : p.face === 8 ? 0.1 : p.face === 5 ? 0.18 : 0 },
   }
   const mat = new T.ShaderMaterial({
     vertexShader,
@@ -174,6 +188,7 @@ export function groom(p: Person, data: Models, fit: ReturnType<typeof dimensions
       current = buildHair(p, data, fit, next)
       mesh.geometry = current.geometry
       previous.dispose()
+      motion.reset()
       style = next
     },
     reset() {
@@ -200,8 +215,9 @@ export function groom(p: Person, data: Models, fit: ReturnType<typeof dimensions
       g.instanceCount = 1 + Math.ceil(extraLayers * fine)
     },
     update(a: Pose) {
-      const weight = current.motion * a.energy
-      sway.set(weight * Math.sin(a.swing - 0.73), 0.52 * weight * Math.cos(a.swing * 2 - 0.54))
+      const gust = 1.8 * a.time + p.phase
+      const breeze = .16 * Math.sin(gust) + .09 * Math.sin(2.7 * gust + a.head.x)
+      motion.update(a, current.motion, breeze)
     },
     dispose() {
       current.geometry.dispose()
