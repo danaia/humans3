@@ -1,6 +1,6 @@
 # Stride
 
-Twenty-six walkers, a jogger and an older man using a walking frame share a city block with three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Twenty-six walkers, a jogger and an older man using a walking frame share a city block with a street juggler and three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -34,7 +34,8 @@ The pipeline uses linear half-float color and depth, half-resolution occlusion w
 
 ## Follow a walk
 
-- Click a person to follow them. The left and right arrows cycle through all 31 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–31. Esc returns to the street.
+- Click a person to follow them. The left and right arrows cycle through all 32 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–32. Esc returns to the street.
+- Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. Try **Front view** to see the balls cross or **Side view** to watch his wrists cushion the catches.
 - Press **W** or choose **Walking frame** in the camera menu to follow Arthur, person **31**. Side view shows his uneven steps and how he leans on the grips. Press **R** to vary his rhythm with the next crowd.
 - Press **J** or choose **Jogger** in the camera menu to follow Kai, person **30** in teal. Try **Side view** for foot contact or **Front view** to see how he moves his shoulders through a gap. Press **R** for another crowd and different arm and route variations.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
@@ -124,6 +125,12 @@ In open space he aims for 158 steps per minute and 80 cm per step. The leg solve
 
 Arthur takes short steps along the outer edge of the crossing with a four-wheeled walker. He spends less time on his left foot and dips into the handles as it takes his weight. Each pair of steps has its own pace, including occasional hesitations. The rhythm repeats for the same crowd. Both hands track the handles, the wheels turn with distance and the crowd checks space for the front wheels when planning a crossing. `tests/rollator.mjs` checks his timing, grip, foot contact and clearance.
 
+### Nico’s three-ball cascade
+
+The feet stay planted beside the wall. Kimodo supplies the hip shifts, spine pitch and shoulder movement over six hand cycles. In `src/juggle.ts`, the hands trade roles on each beat. One hand catches wide and scoops inward while the other releases and returns to the outside. Each ball travels under gravity for two beats and spends one beat in the receiving palm. Small timing changes affect the height of each throw. The hand and the held ball share one target, and arm IK keeps the elbows bent. All three balls share a single instanced mesh.
+
+Press **Space** to pause and **.** to step through a catch. `tests/juggle.mjs` checks gravity, hand contact, alternating catches, ball clearance, limb lengths and planted feet.
+
 ## Faces and hair
 
 The local Humans 2 studio fits the fourteen generated faces in `public/faces.jpg`, `public/faces2.jpg`, `public/kai.jpg` and `public/arthur.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes, expressions and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The first twelve source crops end below the lips. For close-ups, the skin shader wraps fine detail from the same face’s cheek or beard around the chin and softens shadows baked into the cheeks.
@@ -154,7 +161,7 @@ Clothing uses progressively coarser panels with fixed seam and cuff vertices. Fa
 
 ## Regenerate the motion curves (optional)
 
-The viewer includes `src/walks.json`, `src/pickup.json` and `src/phone.json`. Normal playback and tests run locally without Python, a model server or Kimodo weights. To change the source walks, edit the speeds and seeds in `tools/bake_walks.py`. Edit the wrist and foot targets in `tools/bake_pickup.py` or `tools/bake_phone.py` for the two reaches. The scripts use the [official Kimodo implementation](https://github.com/nv-tlabs/kimodo) on the CPU. The first run downloads the human motion checkpoint from Hugging Face. They use motion constraints with empty prompts, so no language model is required.
+The viewer includes `src/walks.json`, `src/pickup.json`, `src/phone.json` and `src/juggle.json`. Normal playback and tests run locally without Python, a model server or Kimodo weights. To change the source walks, edit the speeds and seeds in `tools/bake_walks.py`. Edit the wrist and foot targets in `tools/bake_pickup.py` or `tools/bake_phone.py` for the two reaches. The juggling take in `tools/bake_juggle.py` constrains both hands and both feet. Its 22-frame cycle matches two beats at 30 fps. The scripts use the [official Kimodo implementation](https://github.com/nv-tlabs/kimodo) on the CPU. The first run downloads the human motion checkpoint from Hugging Face. They use motion constraints with empty prompts, so no language model is required.
 
 From the project root with Python 3.12 and [uv](https://docs.astral.sh/uv/), run
 
@@ -165,6 +172,7 @@ SKIP_MOTION_CORRECTION_IN_SETUP=1 uv pip install --no-deps 'git+https://github.c
 .venv/bin/python tools/bake_walks.py
 .venv/bin/python tools/bake_pickup.py
 .venv/bin/python tools/bake_phone.py
+.venv/bin/python tools/bake_juggle.py
 npm test
 ```
 

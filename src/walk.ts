@@ -163,6 +163,7 @@ export function pose(w: Walker) {
   const g = gesture(w)
   const { bend, reach: take, scan } = g
   const facing = rot(yaw)
+  const act = w.routine?.sample(t)
   const slow = (channel: number, rate = 0.7) => drift(t * rate, p.seed + channel)
   const wave = pi * (u + (now.side < 0 ? 1 : 0))
   const motion = w.motion.sample(wave)
@@ -222,6 +223,8 @@ export function pose(w: Walker) {
   // A sudden yield cancels the next footfall. Continue at the incoming
   // velocity at contact, then absorb it over the planted leg within this step.
   pelvis.addScaledVector(w.carry, carry)
+  if (act) pelvis.addScaledVector(across(yaw), act.base[0] * p.scale)
+    .addScaledVector(forward(yaw), act.base[2] * p.scale)
   if (take)
     pelvis.lerp(new V(take[0], 0, take[2]).multiplyScalar(p.scale).applyQuaternion(facing).add(pos), bend)
   const tilt =
@@ -240,7 +243,8 @@ export function pose(w: Walker) {
   const feet = sides.map((s) => footPose(w, s, motion))
   const rise = p.runner ? jogRise(w) : motion.rise * (p.rise / 0.044) * drive * (0.95 - 0.1 * blocked)
   let y = p.legs * 0.992 + sole * p.foot - 0.006 + (rise - 0.007 * drive) * reach
-  if (p.rollator) y = p.legs + sole * p.foot - .056 - .024 * limp - .008 * cos(2 * wave - .6) * drive - .007 * brake
+  if (act) y = p.legs + sole * p.foot - .031 + act.base[1] * p.scale
+  else if (p.rollator) y = p.legs + sole * p.foot - .056 - .024 * limp - .008 * cos(2 * wave - .6) * drive - .007 * brake
   else if (p.runner) y = p.legs + sole * p.foot - .015 + rise
   else if (seated) y = 0.425 + 0.099 * p.scale
   else y += rest * (0.009 + 0.006 * p.agility - 0.009 * blocked) - 0.011 * brake
@@ -305,11 +309,12 @@ export function pose(w: Walker) {
   if (p.runner) pitch = .037 + .061 * upperDrive + .049 * w.acceleration +
     .013 * sin(2 * wave - .48) * drive + .009 * breath
   if (p.rollator) pitch = .518 + .045 * limp + .017 * sin(2 * wave - .4) * drive + .015 * breath + .022 * slow(12, .35)
+  if (act) pitch = .035 + act.base[3] + .007 * breath
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   // Short shuffling steps turn the trunk together. A full stride lets
   // the shoulders counter-rotate and start a change of heading first.
   const strideTurn = smooth(0.32, 1, reach * upperDrive)
-  const twist = p.rollator ? .038 * strideBeat * drive + .065 * w.caution : p.runner ? .116 * cos(wave - .29) * upperDrive + .49 * w.caution + .68 * w.bank :
+  const twist = act ? act.base[4] : p.rollator ? .038 * strideBeat * drive + .065 * w.caution : p.runner ? .116 * cos(wave - .29) * upperDrive + .49 * w.caution + .68 * w.bank :
     mix(hipTurn, motion.chestYaw * upperEnergy, 0.68 + 0.32 * strideTurn) * (1 + 0.08 * slow(33)) +
     (w.dialogue ? 0.21 : 0.08) * w.attention.headYaw * (1 - bend) * (1 - g.reading) +
     0.28 * scan +
@@ -320,7 +325,7 @@ export function pose(w: Walker) {
   // Load the far side of the rib cage, then let the neck counterbalance
   // so the eyes can stay on the approaching person. Keep the grip steady.
   const avoid = w.brace * (1 - bend) * (1 - g.reading) * (w.callSide ? .38 : 1)
-  const roll = p.rollator ? -.048 * load + .019 * avoid : p.runner ? -.8 * w.bank - .039 * load + .082 * avoid : motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance + .052 * avoid
+  const roll = act ? .16 * act.base[5] : p.rollator ? -.048 * load + .019 * avoid : p.runner ? -.8 * w.bank - .039 * load + .082 * avoid : motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance + .052 * avoid
   const chestQ = rot(yaw + twist + 0.021 * slow(13) + 0.48 * pivot, pitch, roll)
   // The lower back curves slightly forward, then the rib cage settles
   // back above the hips. Release that counter-curve during a full bend.
@@ -358,6 +363,10 @@ export function pose(w: Walker) {
         : smooth(0.94, 0.69, g.u)
       : 0
   const face = w.attention.face(t, read, pickup, scan)
+  if (act) {
+    face.smile += .23 + .1 * slow(71, .42)
+    face.lift += .09 + .06 * cos(2 * act.phase)
+  }
   if (w.dialogue) {
     const { jaw, emphasis, speaking, response, glance } = w.dialogue
     face.jaw += jaw
@@ -366,17 +375,18 @@ export function pose(w: Walker) {
     face.smile += 0.15 * glance + 0.19 * response
     face.nod += 0.125 * response - 0.053 * emphasis
   }
-  const freeLook = 1 - Math.max(bend, pickup, read, Math.abs(scan))
+  const freeLook = act ? 0 : 1 - Math.max(bend, pickup, read, Math.abs(scan))
   const attention = w.attention
   const turnWeight = freeLook * (w.callSide ? .55 : 1)
-  const turnHead =
+  // Watch the top of the pattern. The eyes lead a smaller head turn.
+  const turnHead = act ? -.054 * cos(act.phase - .54) + .016 * slow(16) :
     motion.look * drive +
     0.026 * slow(16) +
     0.92 * scan -
     0.12 * read -
     0.18 * bend +
     turnWeight * attention.headYaw
-  const nod =
+  const nod = act ? -.175 - .03 * cos(2 * act.phase - .42) + .024 * slow(17) :
     p.gaze +
     motion.nod * drive +
     0.027 * slow(17, 0.35) +
@@ -390,8 +400,8 @@ export function pose(w: Walker) {
   const headQ = rot(yaw + turnHead, nod, cant)
   // Residual gaze is relative to the rotating skull. As the head catches
   // up, the irises recenter instead of adding the same turn twice.
-  const eyeYaw = freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
-  const eyePitch =
+  const eyeYaw = act ? -.125 * cos(act.phase + .18) : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
+  const eyePitch = act ? .12 + .055 * cos(2 * act.phase + .2) :
     nod -
     p.gaze -
     freeLook * w.attention.down -
@@ -499,10 +509,11 @@ export function pose(w: Walker) {
       upperQ.slerp(chestQ.clone().multiply(rot(0, pull, s * 0.075)), strap)
       foreQ.slerp(chestQ.clone().multiply(rot(-s * 0.29, pull - 2.49, -s * 0.059)), strap)
     }
-    const directed = p.rollator || w.dialogue || (s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated)
+    const directed = act || p.rollator || w.dialogue || (s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated)
     const restHand =
       directed || (bend && strap < 1)
         ? aimArm(w, g, s, {
+            juggling: act?.arms[i],
             device,
             pos,
             facing,
@@ -567,6 +578,7 @@ export function pose(w: Walker) {
   }
   return {
     time: t,
+    balls: act?.balls.map(b => b.applyQuaternion(facing).add(pos)),
     face,
     eyeYaw,
     eyePitch,

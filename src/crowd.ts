@@ -1,5 +1,6 @@
 import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
+import { Routine } from './juggle'
 import { jogCourse, jogSteer, nextRoute } from './jog'
 import { frameReach, frontAxle, supportedStep } from './rollator'
 import { Motion } from './motion'
@@ -115,6 +116,8 @@ export function population(seed: number) {
   crowd.push(new Walker(kai, crowd.length, 0, 0, ['x', 1, -5.55, -1.87]))
   const arthur = identity(83031, 13, 5, crowd.length)
   crowd.push(new Walker(arthur, crowd.length, 0, 0, ['x', 1, 2.7, 2.98], seed * 7213))
+  const nico = identity(73932, 2, 1, crowd.length)
+  crowd.push(new Walker(nico, crowd.length, 0, 0, undefined, seed * 9731))
   return crowd
 }
 
@@ -152,7 +155,11 @@ export class Walker {
     this.target[key] = value
     this.changing = true
   }
+  readonly routine?: Routine
   readonly station: (typeof sidewalk)[number] | undefined
+  get reader() {
+    return !!this.station && !this.p.juggler
+  }
   handStyle: HandStyle = 'Natural'
   strap = 0
   pocket = 0
@@ -230,7 +237,10 @@ export class Walker {
     this.motion = new Motion(p)
     this.attention = new Attention(p)
     this.target = { ...p }
-    this.station = sidewalk[id - starts.length]
+    if (p.juggler) this.routine = new Routine(p.scale, rhythmSeed)
+    this.station = p.juggler
+      ? { x: -10.48, z: 7.45, yaw: 1.52, seated: false }
+      : sidewalk[id - starts.length]
     // Opposing directions on the back crosswalk keep the callers
     // independent of the two companions and the main crossing.
     const [axis, dir, start, lane] = callSide
@@ -240,7 +250,7 @@ export class Walker {
     this.axis = axis
     this.jogTarget = this.lane = lane
     this.dir = dir
-    this.clearance = p.rollator ? .37 : Math.max(
+    this.clearance = p.juggler ? .56 : p.rollator ? .37 : Math.max(
       0.301,
       0.312 + (p.shoulder - 0.18) * 0.72 + 0.014 * p.mass + (p.bag ? 0.014 : 0),
     )
@@ -308,7 +318,7 @@ export class Walker {
     const p = this.p
     const pos = this.point(d, off)
     const yaw = this.heading
-    const restWidth = 0.165 + 0.062 * p.patience + 0.048 * (p.size - 0.8)
+    const restWidth = p.juggler ? .264 : 0.165 + 0.062 * p.patience + 0.048 * (p.size - 0.8)
     // The braking foot lands near its final stagger. Let the hips catch up
     // to it instead of shuffling that foot backwards once the body stops.
     const swing = this.action ? 0 : move
@@ -325,7 +335,7 @@ export class Walker {
     const angle = yaw + steer + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
     if (p.runner) print.addScaledVector(across(yaw), lead * sin(steer))
     print.addScaledVector(across(yaw), width * 0.5 * side)
-    const stagger = (p.phase < 0.5 ? 1 : -1) * (0.027 + 0.065 * (1 - p.patience))
+    const stagger = p.juggler ? .03 : (p.phase < 0.5 ? 1 : -1) * (0.027 + 0.065 * (1 - p.patience))
     print.addScaledVector(forward(yaw), side * stagger * (1 - swing) ** 2)
     if (from && move > 0) {
       const normal = across((from.angle + angle) * 0.5)
@@ -398,6 +408,7 @@ export class Walker {
   }
   get status() {
     if (this.dialogue) return this.dialogue.speaking > 0.1 ? 'Talking' : 'Listening'
+    if (this.routine) return this.routine.name(this.time)
     if (this.station) return this.station.seated ? 'Seated' : 'Standing'
     if (this.action) return this.actionTime < 0 ? 'Slowing down' : actions[this.action]
     if (this.peer) return 'Close pass'
@@ -408,7 +419,7 @@ export class Walker {
     return 'Walking'
   }
   request(action: Action) {
-    if (this.p.rollator) return
+    if (this.station || this.p.rollator) return
     this.endPass()
     if (this.actionTime >= 0 || !this.canStop) this.pending = action
     else this.action = action

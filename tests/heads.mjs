@@ -29,9 +29,9 @@ const ratios = []
 let attachments = 0
 for (const seed of [1, 3]) {
   const crowd = population(seed)
-  assert.equal(crowd.length, 31)
-  assert.deepEqual(crowd.slice(25).map(w => w.p.face), [8, 9, 10, 11, 12, 13])
-  assert.ok(crowd.slice(25).every(w => !w.station && w.speed > 0))
+  assert.equal(crowd.length, 32)
+  assert.deepEqual(crowd.slice(25, 31).map(w => w.p.face), [8, 9, 10, 11, 12, 13])
+  assert.ok(crowd.slice(25, 31).every(w => !w.station && w.speed > 0))
   for (const walker of crowd) {
     const { p } = walker
     const { jaw, top, breadth, scalp } = data.faces[p.face]

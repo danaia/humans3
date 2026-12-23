@@ -222,8 +222,8 @@ async function start() {
     if (follow >= 0) {
       const walker = walkers[follow]
       const p = walker.target
-      const reader = !!walker.station
-      const role = p.rollator ? 'Arthur' : p.runner ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
+      const reader = walker.reader
+      const role = p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.runner ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
       if (role) showGait(false)
       const label = el('walker') as HTMLButtonElement
       label.disabled = !!role
@@ -259,7 +259,7 @@ async function start() {
     if (activity.textContent !== label) activity.textContent = label
   }
   function fullBodyDistance(w: Walker) {
-    return w.station ? (w.station.seated ? 3.87 : 4.21) : 4.68
+    return w.p.juggler ? 4.94 : w.station ? (w.station.seated ? 3.87 : 4.21) : 4.68
   }
   function view(name: string, id = -1) {
     if ((name === 'Portrait' && id !== follow) || name === 'Phone view' || mode === 'Phone view') snap = true
@@ -300,7 +300,11 @@ async function start() {
         angle = -0.24
         pitch = 0.09
       }
-      if (walkers[id].station) {
+      if (walkers[id].p.juggler) {
+        pitch = .04
+        if (name === 'Follow') angle = .38
+        if (name === 'Side view') angle = pi / 2
+      } else if (walkers[id].station) {
         pitch = 0.14
         if (name === 'Sidewalk' || name === 'Follow') angle = walkers[id].station?.seated ? -0.65 : 0.74
       }
@@ -312,11 +316,11 @@ async function start() {
   function select(id: number) {
     const index = (id + walkers.length) % walkers.length
     const name = follow < 0 || mode === 'Sidewalk' || mode === 'Phone view' ? 'Follow' : mode
-    view(walkers[index].station && name === 'Follow' ? 'Sidewalk' : name, index)
+    view(walkers[index].reader && name === 'Follow' ? 'Sidewalk' : name, index)
   }
   function changePerson(delta: number) {
     if (mode === 'Phone view') {
-      const readers = walkers.filter((w) => w.station)
+      const readers = walkers.filter((w) => w.reader)
       const i = readers.indexOf(walkers[follow])
       view(mode, readers[(i + delta + readers.length) % readers.length].id)
       return
@@ -359,6 +363,7 @@ async function start() {
     }
     const height = w ? Math.max(w.p.height, pair?.p.height ?? 0) : 1.75
     goal.y = w ? height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
+    if (w?.p.juggler) goal.y = height * .53
     // Keep the phone above the playback controls while the walker crouches.
     if (target && w.action === 'pickup') {
       const u = w.actionTime / w.duration
@@ -488,24 +493,26 @@ async function start() {
   menu(
     'camera',
     'views',
-    ['Street view', 'Overhead', 'Jogger', 'Walking frame', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
+    ['Street view', 'Overhead', 'Jogger', 'Walking frame', 'Juggler', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
     () => mode,
     (name) => {
-      if (name === 'Walking frame') {
+      if (name === 'Juggler') {
+        view('Follow', walkers.findIndex(w => w.p.juggler))
+      } else if (name === 'Walking frame') {
         view('Follow', walkers.findIndex(w => w.p.rollator))
       } else if (name === 'Jogger') {
         view('Follow', walkers.findIndex(w => w.p.runner))
       } else if (name === 'Phone view') {
-        view(name, walkers[follow]?.station ? follow : walkers.findIndex((w) => w.station))
+        view(name, walkers[follow]?.reader ? follow : walkers.findIndex((w) => w.reader))
       } else if (name === 'Sidewalk') {
-        const index = walkers.findIndex((w) => w.station)
-        view(name, walkers[follow]?.station && walkers[follow + 1]?.station ? follow + 1 : index)
+        const index = walkers.findIndex((w) => w.reader)
+        view(name, walkers[follow]?.reader && walkers[follow + 1]?.reader ? follow + 1 : index)
       } else
         view(
           name,
           ['Street view', 'Overhead'].includes(name)
             ? -1
-            : name === 'Follow' && walkers[follow]?.station
+            : name === 'Follow' && walkers[follow]?.reader
               ? 0
               : Math.max(0, follow),
         )
@@ -646,6 +653,7 @@ async function start() {
     else if (key === 'f') el('expand').click()
     else if (key === '?') dialog.showModal()
     else if (key === 'arrowright' || key === 'arrowleft') changePerson(key === 'arrowright' ? 1 : -1)
+    else if (key === 'g') view('Follow', walkers.findIndex(w => w.p.juggler))
     else if (key === 'w') view('Follow', walkers.findIndex(w => w.p.rollator))
     else if (key === 'j') view('Follow', walkers.findIndex(w => w.p.runner))
     else if (key === '0') view('Portrait', walkers.findIndex(w => w.p.face === 8))

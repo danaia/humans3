@@ -73,6 +73,7 @@ const accessories = [
   ['#543125', '#8a442c'],
   ['#ffedce', '#1b1413'],
   ['#47342a', '#d9d1c6'],
+  ['#ecdcc2', '#281811'],
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -155,6 +156,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     ...character,
     runner,
     rollator,
+    juggler: outfit === 31,
     seed,
     face,
     outfit,

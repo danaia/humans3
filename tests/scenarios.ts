@@ -194,7 +194,7 @@ if (grips < first.length || !(error < 0.001) || !(planted < 0.001) || !(wristSpe
 
 // Locate the actual skinned pad once, then follow that vertex in screen
 // space through several drags, releases, return strokes and glances away.
-for (const w of population(1).filter((w) => w.station)) {
+for (const w of population(1).filter((w) => w.reader)) {
   const person = makePerson(w.p)
   const mesh = person.mesh
   const vertices = mesh.geometry.attributes.position
@@ -355,8 +355,8 @@ for (const seed of [1, 4, 7, 12, 18]) {
     for (const w of crowd)
       if (w.station) {
         const a = frames[w.id]
-        if (!a.phone || w.speed !== 0 || a.limbs.some((l) => !l.foot.planted))
-          throw Error('Reader lost stance or phone')
+        if (w.reader !== !!a.phone || w.speed !== 0 || a.limbs.some((l) => !l.foot.planted))
+          throw Error('Stationary person lost stance or has the wrong prop')
         if (w.station.seated && (a.pelvis.y < 0.5 || a.pelvis.y > 0.56)) throw Error('Invalid seated height')
       }
     if (subject && neighbor) {

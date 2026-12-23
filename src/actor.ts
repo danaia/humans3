@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Atlas } from './portrait'
+import { jugglingBalls, ballRadius } from './juggle'
 import { rollatorModel, grip } from './rollator'
 import { handset } from './phone'
 import { makePerson } from './person'
@@ -78,12 +79,15 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
   group.add(person.mesh, rig.group)
   const aid = w.p.rollator ? rollatorModel(depth, map) : null
   if (aid) group.add(aid.group)
+  const props = w.p.juggler ? jugglingBalls(depth) : null
+  if (props) group.add(props.mesh)
   let device: ReturnType<typeof handset> | undefined
   let a: Pose
   function update(show: boolean) {
     a = pose(w)
     person.update(a)
     aid?.update(a.pos, a.yaw)
+    if (a.balls) props?.update(a.balls)
     if (a.phone) {
       if (!device) {
         device = handset(w.p.seed)
@@ -120,6 +124,7 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
       if (!a || person.mesh.material.opacity < 0.5) return Infinity
       const intersects = (p: T.Vector3, q: T.Vector3, r: number) => ray.distanceSqToSegment(p, q) < r * r
       const found =
+        a.balls?.some(b => ray.distanceSqToPoint(b) < ballRadius ** 2) ||
         (aid && intersects(v(0, .21, grip.z).applyAxisAngle(v(0, 1, 0), a.yaw).add(a.pos),
           v(0, .62, grip.z).applyAxisAngle(v(0, 1, 0), a.yaw).add(a.pos), .35)) ||
         intersects(a.pelvis, a.chest, 0.225) ||
@@ -150,12 +155,14 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         fade(aid.material)
         aid.shade.opacity = .92 * opacity
       }
+      if (props) fade(props.material)
       if (device?.mesh.visible) device.materials.forEach(fade)
       if (rig.group.visible) rig.fade(opacity)
       person.setDetail(pixelsPerMeter)
       shadows.forEach((m) => (m.material.opacity *= opacity))
     },
     dispose() {
+      props?.dispose()
       aid?.dispose()
       depth.dispose()
       device?.dispose()

@@ -1,6 +1,7 @@
 import { Vector3 as V, Quaternion as Q, Plane } from 'three'
 import type { Walker } from './crowd'
 import { clamp, mix, smooth, noise, type Person } from './identity'
+import type { CatchHand } from './juggle'
 import { grip } from './rollator'
 import { phoneHeight, pocketSeam } from './phone'
 import pickup from './pickup.json'
@@ -76,7 +77,7 @@ export function gesture(w: Walker) {
   const grasp = bend ? smooth(0.38, 0.446, u) * smooth(0.899, 0.853, u) : 0
   const slide = bend ? smooth(0.52, 0.72, u) : 0
   const carrying = bend ? smooth(0.165, 0.42, u) * smooth(1, 0.9, u) : 0
-  const idle = !!w.station
+  const idle = w.reader
   const reading = idle ? 1 : w.action === 'phone' ? smooth(0, 0.07, Math.min(u, 1 - u)) : 0
   const clock = w.time * (0.61 + 0.3 * w.p.phase) + w.p.phase * 45
   // Stay inside the take's reading interval while waiting on the sidewalk.
@@ -121,6 +122,7 @@ const gripQ = new Q(-0.5, 0.5, 0.5, 0.5)
 const turn = (x: number, y: number, z: number, a: number) => new Q().setFromAxisAngle(new V(x, y, z), a)
 
 type ArmFrame = {
+  juggling?: CatchHand
   device: ReturnType<typeof phoneTarget>
   pos: V
   facing: Q
@@ -162,6 +164,14 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   let palm = facing.clone()
   let weight = pocket
   let close = 0.24
+  if (frame.juggling) {
+    const hand = frame.juggling
+    palm.multiply(hand.palm)
+    const offset = new V(-side * .057, -.073, 0).multiplyScalar(k * 1.04).applyQuaternion(palm)
+    const wrist = hand.center.clone().applyQuaternion(facing).add(pos).sub(offset)
+    solve(wrist, local(side * .48, -1, -.58), 1)
+    return { palm, weight: 1, close: hand.curl }
+  }
   if (p.rollator) {
     // Lay the palm across the grip. Its long axis points outwards and the
     // curled fingers close below the handle. Let the elbow give under load.
