@@ -1,3 +1,5 @@
+import { outfitFor } from './wardrobe'
+
 // The same seeded sequence and interpolated lattice noise as clouds/reef/src/reef/noise.ts.
 // Here the lattice axes are time and channel rather than geographic coordinates.
 export function seededRandom(seed: number) {
@@ -39,32 +41,32 @@ const walks = [
   [132, 0.833, 0.082, 0.027, 0.122, 0.373, 0.43, 0.119, 1.1, 0.051, 0.122],
   [89, 0.68, 0.143, 0.047, 0.071, 0.187, 0.26, 0.035, 0.79, 0.039, 0.207],
 ]
-const wardrobe = [
-  ['#b3532c', '#26334e', '#f4ead9', '#281a16'],
-  ['#ecd8b3', '#523f34', '#332a28', '#1c1413'],
-  ['#23334a', '#ded1b6', '#f4ead9', '#3d281f'],
-  ['#849275', '#eee2cf', '#372925', '#171317'],
-  ['#d7982c', '#e8dac0', '#723c22', '#2e1f19'],
-  ['#b7a695', '#484743', '#432f23', '#86817b'],
-  ['#63705a', '#2b2929', '#f3eade', '#1b1716'],
-  ['#272329', '#cbbc9d', '#242122', '#b87f48'],
-  ['#516780', '#3a302a', '#e8ded0', '#4b3121'],
-  ['#893f49', '#232535', '#262024', '#312720'],
-  ['#d9c7b1', '#494737', '#7b4e32', '#925337'],
-  ['#345657', '#baa184', '#e5ddd3', '#423b31'],
-  ['#413241', '#353440', '#d6ccbe', '#161418'],
-  ['#606654', '#262632', '#756359', '#ad9582'],
-  ['#c56853', '#362d37', '#191a1f', '#251910'],
-  ['#aeaac6', '#424961', '#d9d2c4', '#776550'],
-  ['#c2cccd', '#323c45', '#523c34', '#281b14'],
-  ['#574834', '#837468', '#241a16', '#34291e'],
-  ['#b46b34', '#242d46', '#e6decb', '#332627'],
-  ['#536e84', '#cbc7b4', '#442627', '#252120'],
-  ['#a2444e', '#50423c', '#eee7d2', '#251318'],
-  ['#257776', '#262e45', '#ece4d2', '#39231a'],
-  ['#c36a3f', '#d7c8af', '#432e26', '#211c1a'],
-  ['#864464', '#e0cec0', '#f2e5cb', '#372126'],
-  ['#317690', '#292f3b', '#dbd6c6', '#251b18'],
+const accessories = [
+  ['#f4ead9', '#281a16'],
+  ['#332a28', '#1c1413'],
+  ['#f4ead9', '#3d281f'],
+  ['#372925', '#171317'],
+  ['#723c22', '#2e1f19'],
+  ['#432f23', '#86817b'],
+  ['#f3eade', '#1b1716'],
+  ['#242122', '#b87f48'],
+  ['#e8ded0', '#4b3121'],
+  ['#262024', '#312720'],
+  ['#7b4e32', '#925337'],
+  ['#e5ddd3', '#423b31'],
+  ['#d6ccbe', '#161418'],
+  ['#756359', '#ad9582'],
+  ['#191a1f', '#251910'],
+  ['#d9d2c4', '#776550'],
+  ['#523c34', '#281b14'],
+  ['#241a16', '#34291e'],
+  ['#e6decb', '#332627'],
+  ['#442627', '#252120'],
+  ['#eee7d2', '#251318'],
+  ['#ece4d2', '#39231a'],
+  ['#432e26', '#211c1a'],
+  ['#f2e5cb', '#372126'],
+  ['#dbd6c6', '#251b18'],
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -120,12 +122,12 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   const shoulder = scale * vary(0.178, 0.193) * (feminine ? 0.94 : 1.1) * (1 + 0.12 * mass + 0.13 * athletic)
   const arm = height * vary(0.17, 0.186)
   const forearm = height * vary(0.141, 0.153)
-  const [shirt, pants, shoe] = wardrobe[outfit]
-  const hair = wardrobe[outfit < 8 ? face : outfit][3]
+  const clothes = outfitFor(feminine, outfit)
+  const [shoe] = accessories[outfit]
+  const hair = accessories[outfit < 8 ? face : outfit][1]
   const pace = 1 + 0.095 * athletic - 0.105 * mass + 0.09 * (0.5 - patience) - Math.abs(favor) * 0.48
   // Shared by the pattern, the pocket opening and the arm clearance solve.
-  const jacket = [0, 3, 5, 6, 8, 10, 12, 16].includes(outfit)
-  const tucked = [0, 2, 4, 7].includes(face)
+  const { jacket, padded } = clothes
   // The joint sits medial to the deltoid. Avoid counting muscle volume
   // twice when the outer shoulder and the thickness of the sleeve increase.
   const socket =
@@ -143,9 +145,8 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     style,
     secondary,
     blend,
-    shirt,
-    pants,
-    shoe,
+    ...clothes,
+    shoe: clothes.topStyle === 'suit' ? '#241f1f' : shoe,
     hair,
     feminine,
     height,
@@ -161,13 +162,11 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     headSet: 0.024 * scale,
     headScale,
     earRise,
-    midriff: Math.max(waist * (jacket ? 1.09 : 1.01), socket * 0.81),
+    midriff: Math.max(waist * (padded ? 1.13 : jacket ? 1.07 : 1.01), socket * (padded ? 0.94 : 0.81)),
     seat,
     waist,
     depth,
     sleeve,
-    jacket,
-    tucked,
     thigh,
     shin: legs - thigh,
     legs,
@@ -213,6 +212,6 @@ export function cast(seed: number) {
   }
   const faces = order([0, 1, 2, 3, 4, 5, 6, 7, 5, 7, 3, 1, 4, 2, 0, 6, 1, 3])
   const styles = order([0, 1, 2, 3, 5, 0, 4, 1, 1, 2, 0, 5, 2, 1, 4, 3, 5, 3])
-  const outfits = order(wardrobe.slice(0, faces.length).map((_, i) => i))
+  const outfits = order(accessories.slice(0, faces.length).map((_, i) => i))
   return faces.map((f, i) => identity(Math.floor(rand() * 1e8), f, styles[i], outfits[i]))
 }

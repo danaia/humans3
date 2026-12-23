@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { chin, crown, mix, smooth, type Person } from './identity'
+import { hemMotion, skirt } from './cloth'
+import { fabric } from './fabric'
 import { levelFor } from './lod'
 import { twoLink } from './actions'
 import { buildCallGrip } from './callGrip'
@@ -8,7 +10,7 @@ import { garment, sleeve } from './garment'
 import { accessories, buildNeck } from './head'
 import { portrait, type Atlas } from './portrait'
 import { ball, pi, rot, sides, sole, type Pose } from './walk'
-import { curve, Skin, tint, v } from './skin'
+import { curve, Skin, tint, v, type SurfacePoint } from './skin'
 
 const { sin, cos, abs } = Math
 const down = v(0, -1, 0)
@@ -72,20 +74,25 @@ function sneaker(s: Skin, ankle: number, tip: number, p: Person) {
     ankle,
     [
       [-0.026, 0.038, 0.044],
-      [0.07, 0.034, 0.04],
-      [0.12, 0.043, 0.046],
+      [0.042, 0.029, 0.032],
     ],
-    '#cfc8b8',
+    p.bottom === 'pleats' ? '#393334' : tint(p.pants, 0.66),
   )
 }
 function leg(s: Skin, p: Person, side: number, pelvis: number) {
   const { thigh, legs, pants, hip, scale: k } = p
   const upper = s.joint(v(side * hip, 0, 0))
   const lower = s.joint(v(side * hip, -thigh, 0))
+  const bend = s.joint(v(side * hip, -thigh, 0))
   const ankle = s.joint(v(side * hip, -legs, 0))
   const tip = s.joint(v(side * hip, -legs - sole * p.foot, ball * p.foot))
-  const wide = [0, 3, 4].includes(p.face)
-  const hem = wide ? 0.09 : 0.062
+  const wide = p.bottom === 'wide'
+  const jeans = p.bottom === 'jeans'
+  const gathered = p.bottom === 'joggers' || p.bottom === 'cargo'
+  const tights = p.bottom === 'pleats'
+  const tailored = p.bottom === 'tailored'
+  s.fabric = jeans ? fabric.denim : tailored ? fabric.wool : fabric.cotton
+  const hem = wide ? 0.094 : gathered ? 0.054 : 0.066
   const cloth = k * p.fit * (0.53 + 0.47 * p.size)
   // Hem to hip. More material at the seat, knee and ankle break.
   const section = [
@@ -93,9 +100,9 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
     [0.016, hem, 0.077, 0],
     [0.024, hem + 0.002, 0.078, 0],
     [0.038, hem, 0.075, 0],
-    [0.061, hem + 0.003, 0.078, -0.003],
-    [0.08, hem - 0.003, 0.074, -0.004],
-    [0.13, hem, 0.075, -0.007],
+    [0.061, gathered ? 0.079 : hem + 0.003, 0.078, -0.003],
+    [0.08, gathered ? 0.083 : hem - 0.003, 0.074, -0.004],
+    [0.13, gathered ? 0.08 : hem, 0.075, -0.007],
     [0.29, wide ? 0.083 : 0.071, 0.083, -0.013],
     [0.42, wide ? 0.083 : 0.069, 0.076, -0.003],
     [0.46, 0.078, 0.082, 0.001],
@@ -115,7 +122,7 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
   // The spline clamps at the waistband. Stop at its first endpoint so
   // a lower-detail strip can't sample a repeated row with no normal.
   const last = profile.findIndex(([t]) => t >= section.at(-1)![0])
-  s.surface(36, last, (a, i) => {
+  const trouser = (a: number, i: number): SurfacePoint => {
     const [t, rx, rz, z] = profile[i]
     const fold = 0.029 * sin(7 * a + t * 5 + p.seed) + 0.017 * sin(11 * a - 4 * t) + 0.012 * cos(16 * a)
     const crease =
@@ -123,19 +130,34 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
       0.042 *
       sin(157 * t + 3 * cos(a) + side)
     const seam = abs(cos(a)) < 0.03
-    const r = cloth * (1 + fold + crease + (seam ? 0.009 : 0))
+    const press = tailored ? 0.063 * abs(cos(a)) ** 64 : 0
+    const taper = tights ? mix(0.54, 0.71, smooth(0.05, 0.36, t)) : gathered ? 1.045 : 1
+    const whiskers = jeans ? 0.021 * smooth(0.61, 0.82, t) * smooth(0.96, 0.81, t) *
+      sin(112 * t + side * sin(a) * 6) * Math.max(0, cos(a)) : 0
+    const rumple = (fold + crease) * (tights ? 0.15 : tailored ? 0.36 : 1.24) + whiskers
+    const r = cloth * taper * (1 + rumple + press + (seam ? 0.018 : 0))
     const x = rx * r * sin(a) - side * smooth(0.72, 1, t) * 0.009
     const y = (t - 1) * legs + 0.006 * sin(a + side) * (1 - smooth(0.02, 0.16, t))
     const color = tint(
-      pants,
-      (1 + 2 * (fold + crease)) *
+      tights ? '#393334' : pants,
+      (1 + 3 * rumple + (jeans ? 0.32 * sin(pi * t) ** 2 * cos(a) ** 4 : 0)) *
+        (gathered && t < 0.065 ? 0.66 : jeans && i === 2 ? 1.44 : 1) *
         (seam ? 0.75 : 1) *
         (i === 1 ? 0.62 : 1) *
         (1 - 0.22 * smooth(0.88, 1.04, t)),
     )
     const depth = rz * r * cos(a) + z
-    if (y < -0.224)
-      return { x, y, z: depth, c: color, bind: [upper, lower, 1 - smooth(-thigh - 0.1, -thigh + 0.1, y)] }
+    // End the stocking under the lining. Continuing it to the waist
+    // would expose the hidden upper tube when a folded hip closes.
+    if (tights && y > -0.26) {
+      const cap = mix(1, 0.02, smooth(-0.235 * k, -0.16 * k, y))
+      return { x: x * cap, y, z: depth * cap, c: color, bind: upper }
+    }
+    if (y < -0.224) {
+      const distance = y + thigh
+      const w = smooth(0.109 * k, 0, abs(distance))
+      return { x, y: distance < 0 ? distance : y, z: depth, c: color, bind: [distance < 0 ? lower : upper, bend, w] }
+    }
     // Each trouser tube opens into half the waistband. Transition to the
     // pelvis bone through the seat so the seam stays joined in a long stride.
     const join = smooth(-0.195, 0.02, y)
@@ -150,12 +172,41 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
     const inside = smooth(-0.22, -0.95, side * sin(a))
     const blend = mix(join, smooth(-0.186, -0.052, y), inside)
     return { x: mix(x, span, blend), y, z: mix(depth, dz, blend), c: color, bind: [upper, pelvis, blend] }
-  }, { rows: [1, 2, 4, 6, 21, 22, 23, 25, 38, 46] })
+  }
+  const end = tights ? profile.findIndex(([t]) => (t - 1) * legs >= -0.16 * k) : last
+  s.surface(36, end, trouser, { rows: [1, 2, 4, 6, 21, 22, 23, 25, 38, 46].filter(i => i < end) })
+  if (jeans) {
+    // The pocket tip and topstitch follow the transition into the seat.
+    s.panel(8, 8, (j, i) => {
+      const u = j / 4 - 1
+      const point = trouser(pi + 0.63 * u, i + 38)
+      point.y += 0.026 * abs(u) * (1 - i / 8)
+      point.z -= k * (i === 8 ? 0.009 : 0.005)
+      point.c = tint(pants, i === 0 || abs(u) === 1 ? 0.58 : i === 7 ? 1.48 : 1.06)
+      return point
+    }, { rows: [1, 7], columns: [1, 4, 7] })
+  }
+  if (p.bottom === 'cargo') {
+    s.panel(10, 10, (j, i) => {
+      const a = side * pi / 2 + (j - 5) * 0.15
+      const point = trouser(a, i + 29)
+      const rim = i === 0 || i === 10 || j === 0 || j === 10
+      const thickness = (rim ? 0.005 : i >= 8 ? 0.033 : 0.024) * k
+      point.x += sin(a) * thickness
+      point.z += cos(a) * thickness
+      point.c = tint(pants, rim || i === 7 ? 0.5 : i >= 8 ? 1.32 : 1)
+      return point
+    }, { rows: [1, 7, 8], columns: [1, 5, 9] })
+  }
+  s.fabric = fabric.none
   sneaker(s, ankle, tip, p)
   return (pose: Pose, i: number) => {
     const { hip, knee, kneeYaw, foot } = pose.limbs[i]
-    s.set(upper, hip, bone(hip, knee, kneeYaw))
-    s.set(lower, knee, bone(knee, foot.ankle, kneeYaw))
+    const thighQ = bone(hip, knee, kneeYaw)
+    const shinQ = bone(knee, foot.ankle, kneeYaw)
+    s.set(upper, hip, thighQ)
+    s.set(lower, knee, shinQ)
+    s.set(bend, knee, thighQ.slerp(shinQ, 0.5))
     s.set(ankle, foot.ankle, foot.q)
     s.set(tip, foot.joint, foot.toeQ)
   }
@@ -204,12 +255,14 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number, 
   const upper = s.joint(v(side * shoulder, p.trunk, 0))
   const lower = s.joint(v(side * shoulder, p.trunk - arm, 0))
   const hand = s.joint(v(side * shoulder, p.trunk - arm - forearm, 0))
-  sleeve(s, p, side, clavicle, upper, lower, skin)
+  const bend = s.joint(v(side * shoulder, p.trunk - arm, 0))
+  sleeve(s, p, side, clavicle, upper, lower, bend, skin)
   const updateArm = (pose: Pose, i: number) => {
     const { shoulder, clavicleQ, elbow, wrist, upperQ, foreQ, handQ } = pose.limbs[i]
     s.set(clavicle, pose.chest, clavicleQ)
     s.set(upper, shoulder, upperQ)
     s.set(lower, elbow, foreQ)
+    s.set(bend, elbow, upperQ.clone().slerp(foreQ, 0.5))
     s.set(hand, wrist, handQ)
   }
   if (calling) {
@@ -330,33 +383,33 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number, 
 }
 
 function waistband(s: Skin, p: Person, base: number) {
-  const { shirt, waist, depth: d } = p
-  const belt = p.face === 0 || p.face === 2
-  // Slanted pocket openings follow the same hip cross section as the trousers.
-  for (const side of sides) {
-    const [a, b, c] = pocketSeam(p, side)
-    s.bar(base, a, b, 0.005, tint(p.pants, 0.66))
-    s.bar(base, b, c, 0.005, tint(p.pants, 0.69))
-  }
-  if (belt) {
+  const { shirt, waist, depth: d, scale: k } = p
+  if (!p.tucked) return
+  if (p.bottom !== 'pleats') {
+    // Slanted pocket openings follow the same hip cross section as the trousers.
+    for (const side of sides) {
+      const [a, b, c] = pocketSeam(p, side)
+      s.bar(base, a, b, 0.005, tint(p.pants, 0.66))
+      s.bar(base, b, c, 0.005, tint(p.pants, 0.69))
+    }
     s.loft(
       base,
       [
-        [0.1, waist * 1.132, 0.132 * d],
-        [0.135, waist * 1.083, 0.125 * d],
-        [0.138, waist * 0.84, 0.1 * d],
+        [0.1 * k, waist * 1.132, 0.132 * d],
+        [0.14 * k, waist * 1.083, 0.125 * d],
+        [0.142 * k, waist * 0.84, 0.1 * d],
       ],
       '#463025',
     )
-    s.ellipsoid(base, v(0, 0.121, 0.129 * d), v(0.025, 0.016, 0.005), '#c7a26a')
+    s.ellipsoid(base, v(0, 0.121 * k, 0.129 * d), v(0.025, 0.016, 0.005), '#c7a26a')
   }
-  // Join the hem to the waistband on cropped jackets.
+  // Close the waist behind the hem on tucked tops.
   s.loft(
     base,
     [
-      [0.098, waist, 0.096 * d],
-      [0.135, waist * 0.94, 0.096 * d],
-      [0.172, waist * 0.9, 0.093 * d],
+      [0.098 * k, waist, 0.096 * d],
+      [0.135 * k, waist * 0.89, 0.092 * d],
+      [0.154 * k, waist * 0.79, 0.083 * d],
     ],
     shirt,
   )
@@ -371,7 +424,8 @@ export function makePerson(p: Person, atlas?: Atlas, callSide = 0) {
     neck = s.joint(v(0, p.trunk + p.neckRise, p.neckSet)),
     head = s.joint(v(0, p.trunk + p.earRise, p.headSet))
   const clavicles = sides.map(() => s.joint(v(0, p.trunk, 0)))
-  const hem = s.joint()
+  const hem = hemMotion(s, p)
+  const pleats = p.bottom === 'pleats' ? skirt(s, p, base) : undefined
   waistband(s, p, base)
   garment(s, p, hem, spine, top, clavicles)
   buildNeck(s, top, neck, head, p, skin)
@@ -396,7 +450,8 @@ export function makePerson(p: Person, atlas?: Atlas, callSide = 0) {
       // reach bound instead of skinning every vertex for frustum culling.
       mesh.boundingSphere.set(a.pelvis, 0.65 * p.height)
       s.set(base, a.pelvis, a.pelvisQ)
-      s.set(hem, a.pelvis, a.hemQ)
+      hem.update(a)
+      pleats?.update(a, mesh.material.opacity > 0 && (level === 0 || level === 1))
       s.set(spine, a.spine, a.pelvisQ.clone().slerp(a.chestQ, 0.52))
       s.set(top, a.chest, a.chestQ)
       s.set(neck, a.neck, a.neckQ)
@@ -406,6 +461,7 @@ export function makePerson(p: Person, atlas?: Atlas, callSide = 0) {
       arms.forEach((update, i) => update(a, i))
     },
     dispose() {
+      pleats?.dispose()
       face?.dispose()
       mesh.skeleton.dispose()
       mesh.geometry.dispose()

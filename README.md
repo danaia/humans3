@@ -28,7 +28,7 @@ Open **Scenarios** in street view to follow an available pedestrian, or click a 
 - **Pick up phone** places a phone ahead of the planned stop. The walker plants both feet, crouches, lifts the phone, turns it upright and slides it into their right front pocket.
 - **Near miss** follows two oncoming walkers as they notice each other, shorten their steps and turn their shoulders to pass. The planner prefers the selected walker when a suitable pair is available.
 - **Walk around** asks the person ahead to pick up a phone. The camera follows the approaching walker as they choose a path around the crouching person. Follow person 10 in the opening scene for a spontaneous example.
-- **Walk & talk** follows companions 22 and 23 together. The walker in teal punctuates a story with one or both hands. The listener nods, looks ahead and makes smaller gestures when replying. Switch to **Portrait** for the facial movements. The conversation is silent.
+- **Walk & talk** follows companions 22 and 23 together. The walker in the sand zip-up punctuates a story with one or both hands. The listener nods, looks ahead and makes smaller gestures when replying. Switch to **Portrait** for the facial movements. The conversation is silent.
 
 **Automatic events** starts on. Switch it off to direct actions yourself. Walkers finish any action already underway and continue to avoid one another. Regenerating the crowd preserves this setting.
 
@@ -48,7 +48,7 @@ The rig uses the [FAA body dimensions](https://hf.tc.faa.gov/hfds/download-hfds/
 
 Each [collarbone](https://openstax.org/books/anatomy-and-physiology-2e/pages/8-1-the-pectoral-girdle) pivots independently with the arm swing. The chest and sleeve share an armhole that moves with that collarbone. The collar stays on the chest while the [neck](https://openstax.org/books/anatomy-and-physiology-2e/pages/11-3-axial-muscles-of-the-head-neck-and-back) bends and turns with the head. Compare **Side view** and **Front view** with the skeleton on to see how the shoulders move relative to the ears and hips.
 
-An untucked hem trails the hip shift. During a free swing, the elbow, wrist and fingertips follow the outline of the moving waist and thigh. Near a neighbor, the walker draws the elbow back to keep the hand close without swinging through the hip.
+An untucked hem trails the hip shift. During a free swing the arm hangs from the shoulder toward the hip, with a slight bend at the elbow. The wrist swings inward as it passes the hip. Near a neighbor, the walker draws the elbow back. Sleeves and hands can brush through the clothing.
 
 For the pickup, Kimodo receives eight timed sets of targets for the two feet and the right hand. The baked take supplies hip motion, spine pitch, shoulder twist and both wrist paths. The browser adapts the crouch depth to the person's reach and solves the elbows and knees against the grip and foot targets. The phone stays flat on the pavement until the fingers close. Its size stays constant as the wrist turns it upright. The pocket opening moves with the pelvis and hides the phone progressively as it slides inside.
 
@@ -65,6 +65,14 @@ Both legs contribute to a single pelvis adjustment. The rig uses each take's kne
 The hips load the planted foot and the chest counterbalances. The shoulders turn more independently of the pelvis as the stride lengthens, informed by [research on trunk coordination](https://pubmed.ncbi.nlm.nih.gov/20171890/). The torso and arms carry some of the previous stride's speed through a stop or restart. The forearm follows the upper arm with a small delay applied to the motion curves when the gait is blended. When a sudden yield leaves a foot ahead of the hips, the supporting knee straightens gradually as the other foot comes back underneath the body.
 
 The simulation advances in steps of at most 1/120 second and includes the fractional step on each display frame. It plans world-space footfalls and carries the body's velocity through them. Two-link inverse kinematics adapts the legs to each body and a separate toe joint lets the heel lift while the forefoot stays down. Each body is built from cross sections and skinned to a generated rig. The local JPEGs are generated surface textures for the faces and storefront.
+
+## Clothing
+
+In the opening cast, press **1** for a puff-sleeve blouse and pleated skirt, **2** for a charcoal hoodie and jeans, **3** for a navy suit, **6** for the olive overshirt and **7** for a quilted jacket with cargo trousers. Select **Front view** or **Side view** and press period to step through a stride. Regenerating the cast pairs new proportions with the patterns and palettes in `src/wardrobe.ts`.
+
+The sleeves and trouser legs follow the angle bisectors at the elbows and knees. Loose hems have damped secondary motion, with separate hinges for the open overshirt fronts. The skirt follows both thighs, including in a crouch. The fabric shader samples the garment before skinning so the weave moves with the cloth.
+
+At the two nearest detail levels, a browser with WebGPU can also run [three-drape](https://github.com/serdarozturk/three-drape) on a 112-vertex skirt with a pinned upper ring and six moving thigh colliders. The app loads the solver and its NeDO weights locally on demand. It blends the resulting hem offsets into the skinned pleats. WebGL 2 handles rendering throughout. At a distance or without WebGPU, the skirt keeps its IK and wind motion. The CPU solver runs only in the clothing test. See the [license](public/three-drape/LICENSE) and [credits](public/three-drape/NOTICE).
 
 ## Faces and hair
 
@@ -94,7 +102,7 @@ Clothing uses progressively coarser panels with fixed seam and cuff vertices. Fa
 
 ## Regenerate the motion curves (optional)
 
-The viewer includes `src/walks.json`, `src/pickup.json` and `src/phone.json`. Normal playback and tests run locally without Python, a model server or weights. To change the source walks, edit the speeds and seeds in `tools/bake_walks.py`. Edit the wrist and foot targets in `tools/bake_pickup.py` or `tools/bake_phone.py` for the two reaches. The scripts use the [official Kimodo implementation](https://github.com/nv-tlabs/kimodo) on the CPU. The first run downloads the human motion checkpoint from Hugging Face. They use motion constraints with empty prompts, so no language model is required.
+The viewer includes `src/walks.json`, `src/pickup.json` and `src/phone.json`. Normal playback and tests run locally without Python, a model server or Kimodo weights. To change the source walks, edit the speeds and seeds in `tools/bake_walks.py`. Edit the wrist and foot targets in `tools/bake_pickup.py` or `tools/bake_phone.py` for the two reaches. The scripts use the [official Kimodo implementation](https://github.com/nv-tlabs/kimodo) on the CPU. The first run downloads the human motion checkpoint from Hugging Face. They use motion constraints with empty prompts, so no language model is required.
 
 From the project root with Python 3.12 and [uv](https://docs.astral.sh/uv/), run
 
@@ -122,4 +130,4 @@ Each pedestrian keeps one direction. They fade over the last 1.7 metres near the
 
 The straight-crossing check in `tests/walk.ts` uses the first five casts on an empty route. It measures knee bend at heel strike and late in single support, peak-to-peak hip travel and root mean square head acceleration. The thresholds are specific to this rig and help catch animation regressions.
 
-`npm test` checks repeatable generation, head proportions, blink timing, hair roots, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It checks one-way travel and invisible resets, gaze during lane changes, eye and head timing, reactions to close passes, phone tracking and shared expression buffers. It verifies detail transitions, culling bounds, shadow rendering ranges and ground contact for the rendered shoes at all four detail levels. It also checks three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.
+`npm test` checks repeatable generation, head proportions, blink timing, hair roots, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It checks one-way travel and invisible resets, gaze during lane changes, eye and head timing, reactions to close passes, phone tracking and shared expression buffers. It verifies detail transitions, culling bounds, shadow rendering ranges and ground contact for the rendered shoes at all four detail levels. It also checks three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. The clothing tests cover outfit consistency, hem inertia, pausing, skirt simulation and crouch bounds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { bodyMaterial } from './fabric'
 import { mix, clamp } from './identity'
 import { pi, rot } from './walk'
 import { indexLevels, installLevels } from './lod'
@@ -30,6 +31,8 @@ type Pattern = { rows?: number[]; columns?: number[] }
 // joint in a blend. The bind skeleton stands upright with both arms down.
 export class Skin {
   private positions: number[] = []
+  fabric = 0
+  private fabrics: number[] = []
   private colors: number[] = []
   private indices: number[][] = [[], [], [], []]
   private weights: number[] = []
@@ -68,6 +71,7 @@ export class Skin {
         const base = this.rest[one]
         this.positions.push(x + base.x, y + base.y, z + base.z)
         const rgb = typeof c === 'string' ? new T.Color(c) : c
+        this.fabrics.push(this.fabric)
         this.colors.push(rgb.r, rgb.g, rgb.b)
         this.weights.push(1 - w, w, 0, 0)
         this.joints.push(one, two, 0, 0)
@@ -118,12 +122,13 @@ export class Skin {
   mesh() {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3))
+    geo.setAttribute('fabric', new T.Uint8BufferAttribute(this.fabrics, 1))
     geo.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3))
     geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(this.joints, 4))
     geo.setAttribute('skinWeight', new T.Float32BufferAttribute(this.weights, 4))
     geo.setIndex(this.indices[0])
     geo.computeVertexNormals()
-    const mesh = new T.SkinnedMesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 }))
+    const mesh = new T.SkinnedMesh(geo, bodyMaterial())
     const detail = installLevels(mesh, indexLevels(this.indices))
     this.bones.forEach((b, i) => {
       b.position.copy(this.rest[i])
@@ -137,6 +142,7 @@ export class Skin {
     this.indices = []
     this.joints = []
     this.colors = []
+    this.fabrics = []
     return { mesh, detail }
   }
 }

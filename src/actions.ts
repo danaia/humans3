@@ -213,7 +213,7 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
     goal.x += side * (p.tucked ? 0.024 : 0.036) * k
     goal.y += 0.041 * k
     goal.z += 0.026 * k
-    solve(goal.applyQuaternion(pelvisQ).add(pelvis), local(side * (0.37 - 0.34 * tuck), 0.18, -1), pocket)
+    solve(goal.applyQuaternion(pelvisQ).add(pelvis), local(side * (0.11 - 0.105 * tuck), 0.18, -1), pocket)
     palm = pelvisQ
       .clone()
       .multiply(turn(0, 0, 1, -side * 0.55))
@@ -222,7 +222,7 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   if (chestHold) {
     const z = 0.156 * k * (0.68 + 0.32 * p.size) + 0.014 * p.athletic
     const goal = new V(-0.125 * k, -0.133 * k, z).applyQuaternion(chestQ).add(chest)
-    solve(goal, local(-0.49, -1, -0.45), chestHold)
+    solve(goal, local(-0.31, -1, -0.45), chestHold)
     palm.slerp(
       chestQ
         .clone()

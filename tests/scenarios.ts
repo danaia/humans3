@@ -44,7 +44,15 @@ for (const w of makeCrowd(1)) {
       .add(frame.head)
     if (lean < -0.04 || lean > 0.065 || ear < 0 || ear > 0.075 || jaw.y < shoulders.y + 0.055 * scale)
       throw Error('Unbalanced walking posture')
+    // In front view the elbow stays close to the shoulder-to-wrist line,
+    // even for thick jackets. Permit the hand to brush the outer thigh.
+    const across = new V(forward.z, 0, -forward.x)
     for (const l of frame.limbs) {
+      const elbow = l.elbow.clone().sub(l.shoulder).dot(across) / scale
+      const wrist = l.wrist.clone().sub(l.shoulder).dot(across) / scale
+      const bow = elbow - wrist * w.p.arm / (w.p.arm + w.p.forearm)
+      if (Math.abs(elbow) > 0.065 || Math.abs(wrist) > 0.095 || Math.abs(bow) > 0.035)
+        throw Error('Free arm flared away from the body')
       const thigh = new Line3(l.hip, l.knee)
       for (const reach of [0, 0.078, 0.144]) {
         const point = new V(0, -reach * scale, 0).applyQuaternion(l.handQ).add(l.wrist)
@@ -54,7 +62,7 @@ for (const w of makeCrowd(1)) {
     }
   }
 }
-if (!(handGap > 0.125)) throw Error('Free hand crossed the upper thigh')
+if (!(handGap > 0.065)) throw Error('Free hand crossed the thigh centre')
 
 // Measure motion between rendered positions. A planted final foot should
 // still have a short approach, with no sudden loss of forward velocity.

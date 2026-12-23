@@ -7,15 +7,17 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsx tests/walk.ts && tsx tests/shoes.ts && tsx tests/scenarios.ts && tsx tests/attention.mjs && tsx tests/heads.mjs && tsx tests/lod.mjs"
+    "test": "tsx tests/walk.ts && tsx tests/shoes.ts && tsx tests/scenarios.ts && tsx tests/attention.mjs && tsx tests/heads.mjs && tsx tests/lod.mjs && tsx tests/cloth.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
     "lucide": "^0.577.0",
-    "three": "~0.170.0"
+    "three": "~0.170.0",
+    "three-drape": "https://codeload.github.com/serdarozturk/three-drape/tar.gz/682ba9aa1f15a6a4fd73a3331c966fac496c8fb4"
   },
   "devDependencies": {
     "@types/three": "~0.170.0",
+    "@webgpu/types": "^0.1.74",
     "tsx": "^4.20.0",
     "typescript": "~5.9.3",
     "vite": "^6.4.0"
