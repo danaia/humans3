@@ -571,6 +571,9 @@ export class Walker {
     return ends[this.axis] - Math.abs(d) - nose
   }
   get opacity() {
+    // The smoker returns directly to the pole, far from the edge fade.
+    // Use his animation clock so pausing also freezes the return.
+    if (this.p.smoker && this.station && this.trips > 0) return smooth(0, 1.3, this.smokerTime)
     return smooth(0.12, fadeLength, this.edgeDistance)
   }
   get canStop() {

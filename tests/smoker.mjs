@@ -3,10 +3,11 @@ import { Vector3 } from 'three'
 import { population } from '../src/crowd.ts'
 import { makePerson } from '../src/person.ts'
 import { cigarette, finish, lipContact } from '../src/smoke.ts'
-import { pose } from '../src/walk.ts'
+import { pose, rot } from '../src/walk.ts'
 
 const w = population(1).find(w => w.p.smoker)
 assert(w.station && !w.reader)
+assert.equal(w.opacity, 1, 'Initial appearance should be fully visible')
 const model = makePerson(w.p)
 const effect = cigarette(w.p.scale, w.p.seed)
 const [prop, plume] = effect.group.children
@@ -33,6 +34,19 @@ for (let i = 0; i <= 36 * 60; i++) {
   const { inhale = 0, exhale = 0, pucker = 0 } = frame.smoke ?? {}
   effect.update(frame)
   const t = frame.smokerTime
+  const forward = new Vector3(0, 0, 1).applyQuaternion(frame.headQ)
+  if (t >= finish.stamp && t <= finish.untwist) {
+    const eyes = new Vector3(0, .013, .078).multiplyScalar(w.p.scale).applyQuaternion(frame.headQ).add(frame.head)
+    const gaze = new Vector3(0, 0, 1).applyQuaternion(rot(frame.eyeYaw, -frame.eyePitch)).applyQuaternion(frame.headQ)
+    assert(forward.y < -.85, 'Chin lifted before the shoe finished twisting')
+    assert(gaze.angleTo(landed.clone().sub(eyes)) < .05, 'Gaze missed the cigarette')
+  }
+  if (t > finish.untwist + .17 && t < finish.untwist + .21) {
+    assert(frame.eyePitch > 0 && forward.y < -.85, 'Eyes should lead the chin back up')
+  }
+  if (t >= finish.walk - .1 && t <= finish.walk + .55) {
+    assert(Math.abs(forward.y) < .14 && forward.x > .9, 'Look ahead before the first stride')
+  }
   if (t < finish.walk) assert.equal(w.speed, 0)
   if (t > finish.release + .55 && !landed) {
     landed = new Vector3(.039 * w.p.scale, 0, 0).applyQuaternion(prop.quaternion).add(prop.position)
@@ -116,8 +130,18 @@ assert(pressed)
 assert(previous.pelvis.x > first.pelvis.x + 3 && w.speed > .6)
 assert.equal(plume.geometry.instanceCount, 0)
 assert(peak > 100 && peak < plume.geometry.attributes.center.count)
-effect.update(first)
+for (let i = 0; !w.trips && i < 60 * 12; i++) w.tick(1 / 60, [])
+assert(w.station && w.trips === 1)
+assert.equal(w.opacity, 0, 'Return to the pole must start invisible')
+effect.update(pose(w))
 assert.equal(plume.geometry.instanceCount, 1, 'Rewinding must clear the smoke')
+for (let i = 0; i < 90; i++) {
+  const opacity = w.opacity
+  w.tick(1 / 60, [])
+  assert(w.opacity >= opacity && w.opacity - opacity < .025, 'Return should fade in gradually')
+  if (i === 38) assert(Math.abs(w.opacity - .5) < .01)
+}
+assert.equal(w.opacity, 1)
 effect.dispose()
 model.dispose()
 console.log('Smoker finishes three draws, drops the cigarette, puts it out and walks away.')

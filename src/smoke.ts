@@ -11,7 +11,7 @@ export function lipContact(pucker: number, out = new T.Vector3()) {
 }
 
 export const smokerStation = { x: 4.083, z: -4.076, yaw: Math.PI / 2, seated: false }
-export const finish = { rise: 27.72, release: 29.86, stamp: 31.02, walk: 32.16 }
+export const finish = { rise: 27.72, release: 29.86, stamp: 31.02, untwist: 31.71, walk: 32.64 }
 // All offsets are relative to the original stance, facing down the sidewalk.
 export const stamp = { side: -.154, ahead: .435, angle: -.06 }
 export const support = { side: .105, ahead: .21, angle: -.11 }
@@ -20,6 +20,21 @@ export const releaseWrist = new T.Vector3(smokerStation.x + .203, .957, smokerSt
 export const releaseHand = new T.Quaternion().setFromEuler(
   new T.Euler(-.72, smokerStation.yaw + .24, .18, 'YXZ'),
 )
+
+// Shared centre of the falling cigarette for both the prop and gaze.
+export function droppedCentre(out: T.Vector3, scale: number, age: number, crush = 0) {
+  const floor = .004 * scale
+  out.copy(cigaretteGrip)
+  out.x -= .039
+  out.multiplyScalar(scale).applyQuaternion(releaseHand).add(releaseWrist)
+  const fall = Math.sqrt(2 * (out.y - floor) / 9.81)
+  const u = Math.min(1, age / fall)
+  const bounce = Math.max(0, Math.min(.1, age - fall))
+  out.x = mix(out.x, smokerStation.x + stamp.ahead, .93 * u + .7 * bounce)
+  out.z = mix(out.z, smokerStation.z - stamp.side, .93 * u + .7 * bounce)
+  out.y += -4.905 * (fall * u) ** 2 + 4.905 * bounce * (.1 - bounce) - .002 * crush
+  return u
+}
 
 export function smokerPose(t: number) {
   const open = smooth(5.15, 6.7, t) * smooth(18.65, 16.65, t)
@@ -32,12 +47,17 @@ export function smokerPose(t: number) {
   const smoke = smoking(t)
   const press = smooth(30.38, finish.stamp, t)
   const load = smooth(30.78, 31.3, t)
-  const grind = smooth(31.04, 31.29, t) * smooth(31.71, 31.36, t)
-  const lookDown = smooth(28.82, 29.75, t) * smooth(31.96, 31.35, t)
+  const grind = smooth(31.04, 31.29, t) * smooth(finish.untwist, 31.36, t)
+  // Eyes lead the chin to the lowering hand. Stay on the ember through
+  // the last twist, then find the path before committing to the stride.
+  const track = smooth(28.92, 29.15, t) * smooth(finish.untwist + .22, finish.untwist, t)
+  const eyesUp = smooth(finish.untwist, finish.untwist + .22, t) * smooth(finish.walk - .1, finish.walk - .57, t)
+  const fall = smooth(finish.release - .1, finish.release + .52, t)
+  const lookDown = smooth(29.04, 29.80, t) * smooth(finish.walk - .15, finish.untwist + .12, t)
   const balance = smooth(30.12, 30.59, t) * (1 - load)
   return {
     ...smoke, left, wide: stepOut - stepBack, back: stepBack, heelUp,
-    up, press, grind, lookDown, lower: smooth(28.93, finish.release, t),
+    up, press, grind, lookDown, track, eyesUp, fall, lower: smooth(28.93, finish.release, t),
     rightArm: smooth(30.64, 29.97, t), leftArm: smooth(31.82, 31.06, t),
     turn: -.37 * open + .17 * tucked,
     shift: mix(.008, departure.side, load) - .045 * open + .039 * tucked + .06 * balance,
@@ -47,7 +67,7 @@ export function smokerPose(t: number) {
     hipTurn: .14 * (1 - up) - .23 * open - .09 * tucked + .075 * grind,
     kneeOut: .49 - .19 * open + .12 * tucked - .31 * up,
     sway: (.227 + .012 * smoke.draw - .023 * smoke.settle) * (1 - up) - .114 * open + .112 * tucked - .056 * balance,
-    pitch: -.094 - .084 * tucked + .003 * smoke.breath - .003 * smoke.draw + .01 * smoke.settle + .112 * up + .123 * lookDown,
+    pitch: -.094 - .084 * tucked + .003 * smoke.breath - .003 * smoke.draw + .01 * smoke.settle + .112 * up + (.105 + .046 * fall) * lookDown,
     roll: .072 * (1 - up) - .073 * open + .04 * tucked - .018 * smoke.draw,
   }
 }
@@ -109,20 +129,12 @@ export function cigarette(scale: number, seed: number) {
   // hand was off camera. Rotate about the centre rather than the filter.
   const startQ = releaseHand.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI))
   const half = .039 * scale
-  const start = cigaretteGrip.clone().multiplyScalar(scale).applyQuaternion(releaseHand).add(releaseWrist)
-    .add(new T.Vector3(half, 0, 0).applyQuaternion(startQ))
-  const floor = .004 * scale
-  const end = new T.Vector3(smokerStation.x + stamp.ahead, floor, smokerStation.z - stamp.side)
-  const fall = Math.sqrt(2 * (start.y - floor) / 9.81)
   const restQ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.04)
   const offset = new T.Vector3()
   function drop(age: number, crush: number) {
-    const u = Math.min(1, age / fall)
-    const bounce = Math.max(0, Math.min(.1, age - fall))
+    const u = droppedCentre(prop.position, scale, age, crush)
     prop.quaternion.copy(startQ).slerp(restQ, u)
     prop.rotateZ(Math.PI * 2 * u)
-    prop.position.lerpVectors(start, end, .93 * u + .7 * bounce)
-    prop.position.y = start.y - 4.905 * (fall * u) ** 2 + 4.905 * bounce * (.1 - bounce) - .002 * crush
     prop.position.add(offset.set(-half, 0, 0).applyQuaternion(prop.quaternion))
   }
 

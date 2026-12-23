@@ -375,7 +375,7 @@ async function start() {
     // Fade the camera up on a timer even if the entry lane is busy.
     // Hold at the storefront until the person steps back into view.
     const edgeDistance = w?.edgeDistance ?? Infinity
-    const entering = w && w.next.d < 0
+    const entering = w && (w.next.d < 0 || (w.p.smoker && w.station))
     const fade = entering ? smooth(0, 0.32, w.time - cutAt) : smooth(0.04, 0.53, edgeDistance)
     canvas.style.opacity = playing && fade < 1 ? String(fade) : ''
     const target = w?.center
@@ -475,7 +475,7 @@ async function start() {
       const walker = walkers[i]
       const actor = actors[i]
       const subject = i === follow || walker === pair
-      const edge = subject ? smooth(0, 0.38, edgeDistance) : walker.opacity
+      const edge = subject && !walker.station ? smooth(0, 0.38, edgeDistance) : walker.opacity
       const center = walker.center.pos
       const height = walker.p.juggler ? 3.8 : walker.p.height + .4
       const reach = walker.p.rollator || walker.p.juggler ? 1.55 : .55 * walker.p.height

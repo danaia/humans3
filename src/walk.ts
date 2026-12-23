@@ -1,4 +1,4 @@
-import { departure, finish, smokerPose, stamp, support } from './smoke'
+import { cigaretteGrip, departure, droppedCentre, finish, smokerPose, stamp, support } from './smoke'
 import { Vector3 as V, Quaternion as Q, Euler } from 'three'
 import { clamp, drift, mix, smooth } from './identity'
 import type { Sample } from './motion'
@@ -185,7 +185,7 @@ export function pose(w: Walker) {
   const smoke = p.smoker && w.station ? smokerPose(w.smokerTime) : undefined
   // Release the authored pose into the live gait before toe-off. Both
   // solves use the same last footprints, even if the path ahead is busy.
-  const resume = smoke ? smooth(31.55, finish.walk, w.smokerTime) : 1
+  const resume = smoke ? smooth(finish.walk - .52, finish.walk, w.smokerTime) : 1
   const yaw = center.yaw + (smoke?.turn ?? 0)
   const pos = center.pos
   if (smoke) {
@@ -437,7 +437,12 @@ export function pose(w: Walker) {
   const lookUp = child?.aim(chest.y + p.earRise) ?? 0
   const freeLook = act || child ? 0 : 1 - Math.max(bend, pickup, read, Math.abs(scan))
   const attention = w.attention
-  const turnWeight = freeLook * (smoke ? mix(.36 * (1 - smoke.draw), 1, resume) : w.callSide ? .55 : 1)
+  // Keep his attention on the way ahead for the first stride. A passing
+  // pedestrian or an idle glance can otherwise pull his chin down again.
+  const ahead = p.smoker ? smooth(finish.untwist + .12, finish.walk - .15, w.smokerTime) *
+    smooth(finish.walk + 1.5, finish.walk + .65, w.smokerTime) : 0
+  const turnWeight = freeLook * (1 - (smoke?.lookDown ?? 0)) *
+    (smoke ? mix(.36 * (1 - smoke.draw), 1, resume) : w.callSide ? .55 : 1)
   // Watch the top of the pattern. The eyes lead a smaller head turn.
   let turnHead = child ? -.39 * child.turn + .86 * child.glance + .024 * slow(16) : act ? .36 * act.focus + .016 * slow(16) :
     motion.look * drive +
@@ -446,7 +451,10 @@ export function pose(w: Walker) {
     0.12 * read -
     0.18 * bend +
     turnWeight * attention.headYaw
-  if (smoke) turnHead = mix(.14 * (1 - smoke.up) - .42 * smoke.lookDown + .24 * smoke.exhale + turnWeight * attention.headYaw + .09 * slow(16, .31), turnHead, resume)
+  if (smoke) {
+    const idle = .14 * (1 - smoke.up) + .24 * smoke.exhale + turnWeight * attention.headYaw + .09 * slow(16, .31)
+    turnHead = mix(idle, turnHead, resume)
+  }
   let nod = child ? -.69 * lookUp + .35 * child.fold + .38 * child.glance - .5 * child.bounce + .024 * slow(17) : act ? -.117 - .37 * act.elevation + .024 * slow(17) :
     p.gaze +
     motion.nod * drive +
@@ -456,7 +464,19 @@ export function pose(w: Walker) {
     bend * (0.53 + pitch * 0.6) +
     0.38 * pickup * (1 - bend) +
     face.nod
-  if (smoke) nod = mix(.064 + .68 * smoke.lookDown + .105 * smoke.draw - .136 * smoke.exhale + .048 * slow(17, .43), nod, resume)
+  if (smoke) {
+    const idle = .064 + .105 * smoke.draw - .136 * smoke.exhale + .048 * slow(17, .43)
+    nod = mix(idle, nod, resume)
+  }
+  if (ahead) {
+    turnHead = mix(turnHead, .08 + .16 * attention.headYaw + .026 * slow(16), ahead)
+    nod = mix(nod, .035 + .02 * slow(17) + motion.nod * drive, ahead)
+  }
+  if (smoke?.lookDown) {
+    const downward = .83 + .24 * smoke.fall + .065 * smoke.press + .025 * smoke.grind
+    turnHead = mix(turnHead, -.51 + .16 * smoke.fall, smoke.lookDown)
+    nod = mix(nod, downward, smoke.lookDown)
+  }
   const listen = w.dialogue ? -w.callSide * (0.072 + 0.038 * (1 - w.dialogue.speaking)) : 0
   const cant = sway * .28 + .033 * slow(18, .43) + listen + turnWeight * attention.tilt - .039 * avoid
   const headQ = rot(yaw + turnHead, nod, cant)
@@ -471,7 +491,7 @@ export function pose(w: Walker) {
     bend * (0.53 + pitch * 0.6) -
     0.69 * read -
     0.38 * pickup * (1 - bend)
-  if (smoke) eyePitch = mix(-.48 * smoke.lookDown - .08 * smoke.draw + .034 * slow(16), eyePitch, resume)
+  if (smoke) eyePitch = mix(-.08 * smoke.draw + .034 * slow(16), eyePitch, resume)
   // The base of the neck follows the upper back. The upper cervical
   // segment shares the turn with the head, keeping the gaze independent
   // of the chest and carrying the chin forward when looking down.
@@ -641,6 +661,31 @@ export function pose(w: Walker) {
       texting,
     }
   })
+  if (ahead) {
+    eyeYaw = mix(eyeYaw, .12 * (w.gaze - attention.headYaw), ahead)
+    eyePitch = mix(eyePitch, -.036, ahead)
+  }
+  if (smoke?.track) {
+    // Solve the residual in head space after the arm and neck have moved.
+    // The eyes stay on the contact point as his weight shifts over the shoe.
+    const { wrist, handQ } = limbs[0]
+    const target = new V()
+    const age = w.smokerTime - finish.release
+    if (age < 0) {
+      target.copy(cigaretteGrip)
+      target.x -= .039
+      target.multiplyScalar(p.scale).applyQuaternion(handQ).add(wrist)
+    } else droppedCentre(target, p.scale, age)
+    target.sub(head).applyQuaternion(headQ.clone().invert())
+    target.y -= .013 * p.scale
+    target.z -= .078 * p.scale
+    eyeYaw = mix(eyeYaw, clamp(Math.atan2(target.x, target.z), -.4, .4), smoke.track)
+    eyePitch = mix(eyePitch, clamp(Math.atan2(target.y, Math.hypot(target.x, target.z)), -.39, .25), smoke.track)
+  }
+  if (smoke?.eyesUp) {
+    eyeYaw += .11 * smoke.eyesUp
+    eyePitch += .21 * smoke.eyesUp
+  }
   const phone = phonePose(device, limbs[w.callSide > 0 ? 1 : 0].wrist, p.scale)
   // The loose hem trails the weight transfer by part of a step.
   const hemQ = pelvisQ.clone().slerp(chestQ, p.tucked ? 0.08 : 0.32)
