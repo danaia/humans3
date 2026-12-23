@@ -223,7 +223,7 @@ async function start() {
       const walker = walkers[follow]
       const p = walker.target
       const reader = walker.reader
-      const role = p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.runner ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
+      const role = p.age === 9 ? 'Mia, 9' : p.age === 4 ? 'Leo, 4' : p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.runner ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
       if (role) showGait(false)
       const label = el('walker') as HTMLButtonElement
       label.disabled = !!role
@@ -279,6 +279,7 @@ async function start() {
     } else if (name === 'Portrait') {
       pitch = 0.04
       angle = 0.26
+      if (walkers[id].p.age) pitch = .33
       distance = 0.94
     } else {
       pitch = 0.054
@@ -302,8 +303,14 @@ async function start() {
       }
       if (walkers[id].p.juggler) {
         pitch = .04
-        if (name === 'Follow') angle = .38
+        if (name === 'Follow') {
+          angle = 1.02
+          pitch = .098
+        }
         if (name === 'Side view') angle = pi / 2
+      } else if (walkers[id].p.age) {
+        pitch = .065
+        if (name === 'Follow') angle = -.4
       } else if (walkers[id].station) {
         pitch = 0.14
         if (name === 'Sidewalk' || name === 'Follow') angle = walkers[id].station?.seated ? -0.65 : 0.74
@@ -363,7 +370,21 @@ async function start() {
     }
     const height = w ? Math.max(w.p.height, pair?.p.height ?? 0) : 1.75
     goal.y = w ? height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
+    const show = w?.p.juggler && (mode === 'Follow' || mode === 'Side view')
     if (w?.p.juggler) goal.y = height * .61
+    if (show) {
+      goal.y = 1.035
+      // Frame the whole seated group on narrow screens, including
+      // the space Mia moves back into when she lowers her hips.
+      const portrait = smooth(1, .6, camera.aspect)
+      goal.x += .98 + .35 * portrait
+      goal.z += .13 + .17 * portrait
+    }
+    if (w?.p.age) {
+      const head = actors[follow].head
+      goal.lerp(head, .48)
+      goal.y = .51 * head.y
+    }
     // Keep the phone above the playback controls while the walker crouches.
     if (target && w.action === 'pickup') {
       const u = w.actionTime / w.duration
@@ -389,8 +410,8 @@ async function start() {
     look.lerp(goal, factor + close * (1 - factor))
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
-    const fit = Math.max(1, (phone ? 0.57 : pair ? 0.71 : 0) / camera.aspect)
-    const d = distance * fit * (height / 1.75) * (innerHeight < 550 ? 1.18 : 1)
+    const fit = Math.max(1, (phone ? 0.57 : show ? .84 : pair ? .71 : 0) / camera.aspect)
+    const d = distance * (show ? 1.085 : 1) * fit * (height / 1.75) * (innerHeight < 550 ? 1.18 : 1)
     const r = d * Math.cos(pitch)
     const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
     dest.add(look)
@@ -401,19 +422,23 @@ async function start() {
     const line = camera.getWorldDirection(new T.Vector3())
     const focal = focalPixels(camera, canvas.height)
     const origin = camera.position.dot(line)
-    const limit = Math.max(0.04, camera.position.distanceTo(look) - (w ? 1.16 : 3.22))
+    const targetDepth = camera.position.distanceTo(look)
+    const limit = Math.max(0.04, targetDepth - (w ? 1.16 : 3.22))
     propClip.setFromNormalAndCoplanarPoint(line, camera.position.clone().addScaledVector(line, limit))
     for (let i = 0; i < actors.length; i++) {
       // Fade intervening pedestrians without altering their paths or poses.
       let opacity = 1
-      if (w && i !== follow && (walkers[i] !== interaction || close > 0.5)) {
+      if (w && i !== follow && !(show && walkers[i].p.age && close < .5) && (walkers[i] !== interaction || close > 0.5)) {
         const other = walkers[i].center.pos
         other.y = look.y
         const offset = other.sub(camera.position)
         const depth = offset.dot(line)
-        if (depth < camera.position.distanceTo(look) - 0.2) {
+        if (depth < targetDepth - 0.2) {
           const lateral = Math.abs(offset.x * line.z - offset.z * line.x)
-          const width = interaction && close < 0.5 ? 0.78 : 0.35
+          // Reserve the projected width of the audience as well as
+          // the performer when another pedestrian passes the camera.
+          const width = show && close < .5 ? .35 + 1.38 * clamp(depth / targetDepth)
+            : interaction && close < 0.5 ? 0.78 : 0.35
           opacity = clamp((lateral - width) / 0.32)
         }
       }

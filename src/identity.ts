@@ -74,6 +74,8 @@ const accessories = [
   ['#ffedce', '#1b1413'],
   ['#47342a', '#d9d1c6'],
   ['#ecdcc2', '#281811'],
+  ['#fff1e3', '#311d17'],
+  ['#df4934', '#522d18'],
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -102,7 +104,11 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   const rand = seededRandom(seed)
   const runner = face === 12
   const rollator = face === 13
-  const character = rollator ? {
+  const age = face === 14 ? 9 : face === 15 ? 4 : null
+  const character = age ? {
+    build: 'Lean' as const, mass: 0, athletic: 0, patience: .78, attention: .97,
+    agility: .82, favor: 0, temperament: 'Observant',
+  } : rollator ? {
     build: 'Lean' as const, mass: -.24, athletic: 0, patience: .91, attention: .78,
     agility: .18, favor: .034, temperament: 'Easygoing',
   } : runner ? {
@@ -117,21 +123,21 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   const [cadence, ratio, width, shift, twist, swing, flex, lean, lift, rise, support] = walks[style].map(
     (v, i) => mix(v, other[i], blend) * vary(0.94, 1.06),
   )
-  const feminine = [0, 3, 4, 7, 8, 11].includes(face)
-  const height = rollator ? 1.72 : runner ? 1.8 : feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
+  const feminine = [0, 3, 4, 7, 8, 11, 14].includes(face)
+  const height = age === 9 ? 1.34 : age === 4 ? 1.015 : rollator ? 1.72 : runner ? 1.8 : feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
   const scale = height / 1.75
-  const legs = height * vary(0.476, 0.499)
+  const legs = height * (age === 4 ? .423 : age === 9 ? .456 : vary(0.476, 0.499))
   const thigh = legs * vary(0.502, 0.524)
-  const foot = scale * vary(0.96, 1.05)
-  const size = vary(0.97, 1.06) + mass * 0.33
+  const foot = scale * (age === 4 ? 1.09 : age === 9 ? 1.035 : vary(0.96, 1.05))
+  const size = age === 4 ? 1.1 : age ? 1.015 : vary(0.97, 1.06) + mass * 0.33
   const hip = scale * vary(0.092, 0.103) * (feminine ? 1.04 : 1) * (1 + mass * 0.13)
   // Vertex to chin is 221 mm on the unscaled skull. Adult head size
   // changes less than stature. Budget the remaining height for the neck
   // and trunk, so a taller collar never changes the person's proportions.
-  const headHeight = mix(feminine ? 0.219 : 0.232, height / 7.5, 0.6) + 0.003 * noise(1, seed + 810)
+  const headHeight = age === 4 ? .193 : age === 9 ? .21 : mix(feminine ? 0.219 : 0.232, height / 7.5, 0.6) + 0.003 * noise(1, seed + 810)
   const headScale = headHeight / (crown - chin)
   const neckRadius = (feminine ? 0.049 : 0.056) * (1 + mass * 0.105 + athletic * 0.073) * Math.sqrt(scale)
-  const crownToShoulder = 0.314 * scale + 0.004 * noise(2, seed + 810) - 0.005 * mass
+  const crownToShoulder = age === 4 ? .242 : age === 9 ? .272 : 0.314 * scale + 0.004 * noise(2, seed + 810) - 0.005 * mass
   const earRise = crownToShoulder - crown * headScale
   const trunk = height - legs - 0.079 * foot - crownToShoulder
   const shoulder = scale * vary(0.178, 0.193) * (feminine ? 0.94 : 1.1) * (1 + 0.12 * mass + 0.13 * athletic)
@@ -157,6 +163,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     runner,
     rollator,
     juggler: outfit === 31,
+    age,
     seed,
     face,
     outfit,

@@ -1,6 +1,7 @@
 import { Vector3 as V, Quaternion as Q, Euler } from 'three'
 import { clamp, drift, mix, smooth } from './identity'
 import type { Sample } from './motion'
+import { spectator } from './audience'
 import { jogArm } from './jog'
 import { Walker } from './crowd'
 import { aimArm, callTarget, gesture, twoLink, pickupWrist, phoneTarget, phonePose } from './actions'
@@ -164,6 +165,7 @@ export function pose(w: Walker) {
   const { bend, reach: take, scan } = g
   const facing = rot(yaw)
   const act = w.routine?.sample(t)
+  const child = p.age ? spectator(w) : null
   const slow = (channel: number, rate = 0.7) => drift(t * rate, p.seed + channel)
   const wave = pi * (u + (now.side < 0 ? 1 : 0))
   const motion = w.motion.sample(wave)
@@ -223,6 +225,7 @@ export function pose(w: Walker) {
   // A sudden yield cancels the next footfall. Continue at the incoming
   // velocity at contact, then absorb it over the planted leg within this step.
   pelvis.addScaledVector(w.carry, carry)
+  if (child) pelvis.addScaledVector(forward(yaw), -child.back)
   if (act) pelvis.addScaledVector(across(yaw), act.base[0] * p.scale)
     .addScaledVector(forward(yaw), act.base[2] * p.scale)
   if (take)
@@ -236,7 +239,7 @@ export function pose(w: Walker) {
   const hipTurn = p.runner ? -.091 * strideBeat * drive : motion.hipYaw * (0.53 + p.twist / 0.24) * energy
   const pelvisQ = rot(
     yaw + hipTurn + 0.28 * pivot + 0.082 * w.caution * (1 - bend),
-    p.rollator ? .14 : 0.04 + motion.lean * drive + 0.6 * bend * (take?.[3] ?? 0),
+    child ? .04 + .26 * child.fold - .17 * child.settle : p.rollator ? .14 : 0.04 + motion.lean * drive + 0.6 * bend * (take?.[3] ?? 0),
     p.rollator ? .042 * load - .036 * limp : p.runner ? .045 * load - .35 * w.bank : tilt,
   )
   const hips = sides.map((s) => new V(p.hip * s, 0, 0).applyQuaternion(pelvisQ))
@@ -248,6 +251,7 @@ export function pose(w: Walker) {
   else if (p.runner) y = p.legs + sole * p.foot - .015 + rise
   else if (seated) y = 0.425 + 0.099 * p.scale
   else y += rest * (0.009 + 0.006 * p.agility - 0.009 * blocked) - 0.011 * brake
+  if (child) y = mix(y, (p.age === 9 ? .097 : .102) * p.scale, child.down)
   if (take) y = mix(y, take[1] * p.scale, bend)
   // A sudden yield can leave a shoe well in front of the pelvis. As it
   // lifts, release the old leg's height constraint over the weight transfer
@@ -310,6 +314,7 @@ export function pose(w: Walker) {
     .013 * sin(2 * wave - .48) * drive + .009 * breath
   if (p.rollator) pitch = .518 + .045 * limp + .017 * sin(2 * wave - .4) * drive + .015 * breath + .022 * slow(12, .35)
   if (act) pitch = .035 + act.base[3] + .007 * breath - .055 * act.lift
+  if (child) pitch = .015 + .63 * child.fold - .068 * child.settle + .018 * slow(12) + .007 * breath
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   // Short shuffling steps turn the trunk together. A full stride lets
   // the shoulders counter-rotate and start a change of heading first.
@@ -375,18 +380,24 @@ export function pose(w: Walker) {
     face.smile += 0.15 * glance + 0.19 * response
     face.nod += 0.125 * response - 0.053 * emphasis
   }
-  const freeLook = act ? 0 : 1 - Math.max(bend, pickup, read, Math.abs(scan))
+  if (child) {
+    face.smile += .29 + .11 * slow(78, .75)
+    face.lift += .23 + .11 * slow(26)
+    face.jaw += .095 + .05 * slow(28)
+  }
+  const lookUp = child?.aim(chest.y + p.earRise) ?? 0
+  const freeLook = act || child ? 0 : 1 - Math.max(bend, pickup, read, Math.abs(scan))
   const attention = w.attention
   const turnWeight = freeLook * (w.callSide ? .55 : 1)
   // Watch the top of the pattern. The eyes lead a smaller head turn.
-  const turnHead = act ? .36 * act.focus + .016 * slow(16) :
+  const turnHead = child ? -.39 * child.turn + .024 * slow(16) : act ? .36 * act.focus + .016 * slow(16) :
     motion.look * drive +
     0.026 * slow(16) +
     0.92 * scan -
     0.12 * read -
     0.18 * bend +
     turnWeight * attention.headYaw
-  const nod = act ? -.117 - .37 * act.elevation + .024 * slow(17) :
+  const nod = child ? -.69 * lookUp + .35 * child.fold + .024 * slow(17) : act ? -.117 - .37 * act.elevation + .024 * slow(17) :
     p.gaze +
     motion.nod * drive +
     0.027 * slow(17, 0.35) +
@@ -400,8 +411,8 @@ export function pose(w: Walker) {
   const headQ = rot(yaw + turnHead, nod, cant)
   // Residual gaze is relative to the rotating skull. As the head catches
   // up, the irises recenter instead of adding the same turn twice.
-  const eyeYaw = act ? .93 * act.focus : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
-  const eyePitch = act ? .085 + .25 * act.elevation :
+  const eyeYaw = child ? -.61 * child.turn : act ? .93 * act.focus : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
+  const eyePitch = child ? .31 * lookUp + .063 * child.fold : act ? .085 + .25 * act.elevation :
     nod -
     p.gaze -
     freeLook * w.attention.down -
@@ -429,7 +440,14 @@ export function pose(w: Walker) {
     const foot = feet[i]
     const steering = delta(yaw, foot.yaw)
     const kneeYaw = yaw + 0.43 * steering + 0.61 * drive * foot.pole + s * (0.16 * bend + (seated ? 0.14 : 0))
-    const knee = twoLink(hip, foot.ankle, forward(kneeYaw), p.thigh, p.shin)
+    const pole = forward(kneeYaw)
+    if (child) {
+      // As the thighs turn horizontal, keep the knee bend facing up
+      // and slightly out instead of letting the IK plane flip sideways.
+      pole.y = child.down * 1.55
+      pole.addScaledVector(across(yaw), s * .29 * child.down)
+    }
+    const knee = twoLink(hip, foot.ankle, pole, p.thigh, p.shin)
     const strap = s === 1 ? smooth(0, 1, w.strap) : 0
     const side = s > 0 ? 'Left' : 'Right'
     const arm = motion[`${side}Upper`]
@@ -509,11 +527,12 @@ export function pose(w: Walker) {
       upperQ.slerp(chestQ.clone().multiply(rot(0, pull, s * 0.075)), strap)
       foreQ.slerp(chestQ.clone().multiply(rot(-s * 0.29, pull - 2.49, -s * 0.059)), strap)
     }
-    const directed = act || p.rollator || w.dialogue || (s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated)
+    const directed = child || act || p.rollator || w.dialogue || (s < 0 ? w.pocket || w.chestHand || device : w.leftPocket || seated)
     const restHand =
       directed || (bend && strap < 1)
         ? aimArm(w, g, s, {
             juggling: act?.arms[i],
+            child,
             device,
             pos,
             facing,

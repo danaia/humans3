@@ -10,7 +10,7 @@ import { pose } from '../src/walk.ts'
 
 const bytes = readFileSync(new URL('../public/heads.bin', import.meta.url))
 const data = unpack(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
-const atlas = { data, sheets: [4, 2, 1, 1].map(columns => ({ columns, rows: columns === 1 ? 1 : 2, map: new Texture() })), tones: data.faces.map(() => new Color()) }
+const atlas = { data, sheets: [4, 2, 1, 1, 2].map((columns, i) => ({ columns, rows: i < 2 ? 2 : 1, map: new Texture() })), tones: data.faces.map(() => new Color()) }
 const camera = new PerspectiveCamera(32, 1, 0.04, 60)
 assert.equal(focalPixels(camera, 1600), focalPixels(camera, 1080))
 assert.equal(focalPixels(camera, 800), 2 * focalPixels(camera, 400))

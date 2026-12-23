@@ -76,6 +76,11 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
     group.add(shadow)
     return shadow
   })
+  const seatShadow = w.p.age ? new T.Mesh(
+    new T.PlaneGeometry(.66 * w.p.scale, .57 * w.p.scale).rotateX(-pi / 2),
+    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
+  ) : null
+  if (seatShadow) group.add(seatShadow)
   group.add(person.mesh, rig.group)
   const aid = w.p.rollator ? rollatorModel(depth, map) : null
   if (aid) group.add(aid.group)
@@ -86,6 +91,11 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
   function update(show: boolean) {
     a = pose(w)
     person.update(a)
+    if (seatShadow) {
+      seatShadow.position.set(a.pelvis.x, .003, a.pelvis.z)
+      seatShadow.rotation.y = a.yaw
+      seatShadow.material.opacity = clamp(1.5 - a.pelvis.y / w.p.scale * 6)
+    }
     aid?.update(a.pos, a.yaw)
     if (a.balls) props?.update(a.balls)
     if (a.phone) {
@@ -151,6 +161,7 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         }
       }
       person.materials.forEach(fade)
+      if (seatShadow) seatShadow.material.opacity *= opacity
       if (aid) {
         fade(aid.material)
         aid.shade.opacity = .92 * opacity
@@ -162,6 +173,8 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
       shadows.forEach((m) => (m.material.opacity *= opacity))
     },
     dispose() {
+      seatShadow?.geometry.dispose()
+      seatShadow?.material.dispose()
       props?.dispose()
       aid?.dispose()
       depth.dispose()

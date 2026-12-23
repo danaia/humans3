@@ -22,6 +22,8 @@ const features: [iris: string, beard: number, hood: number][] = [
   ['#778652', 0, .09],
   ['#392012', .095, .09],
   ['#596369', .08, .18],
+  ['#4c2918', 0, .108],
+  ['#59311c', 0, .103],
 ]
 
 // The five fields follow tools/bake_heads.mjs. All identities share these
@@ -132,6 +134,7 @@ async function sheet(src: string, columns: number, rows = 2) {
 export async function portraits() {
   const [response, ...sheets] = await Promise.all([
     fetch('/heads.bin'), sheet('/faces.jpg', 4), sheet('/faces2.jpg', 2), sheet('/kai.jpg', 1, 1), sheet('/arthur.jpg', 1, 1),
+    sheet('/audience.jpg', 2, 1),
   ])
   if (!response.ok) throw Error('Unable to load the portrait model')
   const data = unpack(await response.arrayBuffer())
@@ -206,7 +209,7 @@ vec3 eyes(vec2 xy){
 // Work in neutral head coordinates so the patch follows facial expressions.
 vec3 skinDetail(vec2 coord, float stubble, float level) {
  vec2 cheek = vec2(.072,.442) + coord * vec2(.18,.18);
- if(tile.z==1.)cheek=vec2(.305,.513)+coord*vec2(.105,.094);
+ if(tile.w==1.)cheek=vec2(.305,.513)+coord*vec2(.105,.094);
  vec2 jaw = vec2(.08,.75) + coord * vec2(.182,.21);
  vec2 uv = tile.xy + tile.zw * mix(cheek, jaw, stubble);
  vec3 fine = textureLod(map,uv,level).rgb;
@@ -290,6 +293,7 @@ export function portrait(p: Person, atlas: Atlas) {
   const field = new Float32Array(4 * vertices)
   const delta = new Float32Array(3 * vertices)
   const seed = seededRandom(p.seed + 2031)
+  const youth = p.age === 4 ? 1 : p.age ? .66 : 0
   const jawWidth = 0.035 * p.mass + 0.065 * (seed() - 0.5) - 0.025
   const nose = (seed() - 0.5) * 0.006
   const cheek = (seed() - 0.5) * 0.004
@@ -305,13 +309,17 @@ export function portrait(p: Person, atlas: Atlas) {
     const jaw = smooth(-1, -5, y) * smooth(2, 7, z)
     const ridge = smooth(10, 12.5, z) * smooth(2, 0, u) * smooth(-2, 0, y)
     const cheekbone = smooth(1, 4, u) * smooth(6, 9, z) * smooth(3, 0, Math.abs(y - 0.3))
-    positions[i * 3] = shape[b] * sx * (1 + jawWidth * jaw - 0.36 * taper)
-    positions[i * 3 + 1] = shape[b + 1] * sy + cy + 0.005 * taper
+    // A shorter lower face and fuller cheeks leave more room above
+    // the eyes. Move the eyeballs with their lids and ease into the scalp.
+    const midface = youth * smooth(2, 7, z) * smooth(-6.6, .2, y) * smooth(9, 4, y)
+    positions[i * 3] = shape[b] * sx * (1 + jawWidth * jaw - 0.36 * taper + .047 * midface)
+    positions[i * 3 + 1] = shape[b + 1] * sy + cy + (.005 + .017 * youth) * taper - .009 * midface
+      + .003 * youth * smooth(-3, -6, y)
     positions[i * 3 + 2] =
       (shape[b + 2] * sz + cz) * (1 - 0.59 * taper) -
-      0.017 * taper +
-      nose * ridge +
-      cheek * cheekbone -
+      (.017 + .009 * youth) * taper +
+      (nose - .006 * youth) * ridge +
+      (cheek + .003 * youth) * cheekbone -
       nape(shape[b + 1], shape[b + 2])
     if (i >= skinCount) {
       chart[4 * i] = x
@@ -328,7 +336,7 @@ export function portrait(p: Person, atlas: Atlas) {
     const lid = Math.hypot((u - 3.17) / 1.46, (y - 3.47) / 0.54)
     // Fade the full portrait before the photographed hairline. The
     // cropped sheets already have skin extending to the tile boundary.
-    const skin = rows === 1 ? smooth(8.3, 5.7, y + .105 * u * u) * smooth(-7.8, -5.6, y) : 1
+    const skin = p.age ? smooth(8.3, 5.7, y + .105 * u * u) * smooth(-6.6, -4.3, y) : rows === 1 ? smooth(8.3, 5.7, y + .105 * u * u) * smooth(-7.8, -5.6, y) : 1
     const atlasWeight = fade * smooth(0.8, 1.21, lid) * 0.9 * skin
     const ao = template[a + 3] / 1000
     const lashes =

@@ -192,7 +192,7 @@ export function garment(
     const gather = smooth(0.21 * k, end, y0) * (tucked ? smooth(end, 0.166 * k, y0) : 1)
     const front = f > 0
     const bust = smooth(0.22 * k, pit, y0) * smooth(0.9, 0, h)
-    const chest = (front ? (p.feminine ? 0.022 : 0.004) + p.athletic * 0.016 : 0.004) * bust
+    const chest = (front ? (p.feminine && !p.age ? 0.022 : 0.004) + p.athletic * 0.016 : 0.004) * bust
     const taper = tucked ? smooth(0.14 * k, 0.21 * k, y0) : 1
     const belly = front
       ? 0.041 * taper * Math.max(0, p.mass) * Math.exp(-(((y0 - 0.185 * k) / (0.13 * k)) ** 2))

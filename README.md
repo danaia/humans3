@@ -1,6 +1,6 @@
 # Stride
 
-Twenty-six walkers, a jogger and an older man using a walking frame share a city block with a street juggler and three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Twenty-six walkers, a jogger and an older man using a walking frame share a city block with a street juggler, two children watching him and three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -34,8 +34,9 @@ The pipeline uses linear half-float color and depth, half-resolution occlusion w
 
 ## Follow a walk
 
-- Click a person to follow them. The left and right arrows cycle through all 32 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–32. Esc returns to the street.
-- Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. His label names the current trick. Try **Front view** for the patterns or **Side view** to watch his wrists cushion the catches. Press **R** to reshuffle the routine with the next crowd.
+- Click a person to follow them. The left and right arrows cycle through all 34 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–34. Esc returns to the street.
+- Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. His label names the current trick. Try **Front view** for the patterns or **Side view** to watch his wrists cushion the catches. Press **R** to replay the show with a new crowd and routine.
+- From the juggler view press **→** once to follow Mia, age nine, and again for Leo, age four. The children start sitting down four seconds into the simulation.
 - Press **W** or choose **Walking frame** in the camera menu to follow Arthur, person **31**. Side view shows his uneven steps and how he leans on the grips. Press **R** to vary his rhythm with the next crowd.
 - Press **J** or choose **Jogger** in the camera menu to follow Kai, person **30** in teal. Try **Side view** for foot contact or **Front view** to see how he moves his shoulders through a gap. Press **R** for another crowd and different arm and route variations.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
@@ -142,9 +143,13 @@ Kimodo supplies hip and shoulder motion over six hand cycles with both feet plan
 
 Press **Space** to pause and **.** to step through a catch. `tests/juggle.mjs` checks the shuffle, continuity between tricks, gravity, contacts, ball clearance, the airborne clap, limb lengths and planted feet.
 
+### Mia and Leo
+
+The children stand in front of Nico until four seconds have elapsed on the simulation clock. Both then bend their knees and reach forward for balance. Leo settles on the pavement first and Mia follows. Their shoes stay planted and their hands come to rest on their knees. They share Nico’s view of the ball positions, with their head and eye angles adjusted to their own height and distance. `tests/audience.mjs` checks the timing, foot contact, gaze, arm and leg lengths and the distance between the trousers and the pavement.
+
 ## Faces and hair
 
-The local Humans 2 studio fits the fourteen generated faces in `public/faces.jpg`, `public/faces2.jpg`, `public/kai.jpg` and `public/arthur.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes, expressions and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The first twelve source crops end below the lips. For close-ups, the skin shader wraps fine detail from the same face’s cheek or beard around the chin and softens shadows baked into the cheeks.
+The local Humans 2 studio fits the sixteen generated faces in `public/faces.jpg`, `public/faces2.jpg`, `public/kai.jpg`, `public/arthur.jpg` and `public/audience.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes, expressions and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The first twelve source crops end below the lips. For close-ups, the skin shader wraps fine detail from the same face’s cheek or beard around the chin and softens shadows baked into the cheeks.
 
 During each crowd scan, a walker samples the route about 1½ and 3–4 steps ahead, including the lateral movement of the planned step. If someone is on a crossing path, the walker briefly tracks their predicted position, then looks back into the open lane. When the path is clear, walkers occasionally glance down at the pavement or across the street. The eyes lead, the skull turns, and the neck follows with a smaller tilt. Timing and direction vary by person. An approaching pedestrian or a change in direction takes priority. During a phone check they converge on small patches of the moving screen.
 
@@ -195,7 +200,7 @@ The [overhead crossing](https://www.youtube.com/watch?v=26F_EcacVPU) informed sp
 
 Sixteen walkers head east or west through the main crosswalk. Six walk perpendicular to them along the sidewalks. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share one outer crosswalk. The callers use the other, walking in opposite directions.
 
-The walkers keep their original directions. They fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares fourteen base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
+The walkers keep their original directions. They fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares sixteen base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
 
 ## Verification
 

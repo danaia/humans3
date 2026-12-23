@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsx tests/walk.ts && tsx tests/shoes.ts && tsx tests/jog.mjs && tsx tests/rollator.mjs && tsx tests/juggle.mjs && tsx tests/traffic.mjs && tsx tests/scenarios.ts && tsx tests/attention.mjs && tsx tests/heads.mjs && tsx tests/lod.mjs && tsx tests/cloth.mjs && tsx tests/realism.mjs"
+    "test": "tsx tests/walk.ts && tsx tests/shoes.ts && tsx tests/jog.mjs && tsx tests/rollator.mjs && tsx tests/juggle.mjs && tsx tests/audience.mjs && tsx tests/traffic.mjs && tsx tests/scenarios.ts && tsx tests/attention.mjs && tsx tests/heads.mjs && tsx tests/lod.mjs && tsx tests/cloth.mjs && tsx tests/realism.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",

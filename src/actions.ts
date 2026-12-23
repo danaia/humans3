@@ -1,4 +1,5 @@
 import { Vector3 as V, Quaternion as Q, Plane } from 'three'
+import type { spectator } from './audience'
 import type { Walker } from './crowd'
 import { clamp, mix, smooth, noise, type Person } from './identity'
 import type { CatchHand } from './juggle'
@@ -122,6 +123,7 @@ const gripQ = new Q(-0.5, 0.5, 0.5, 0.5)
 const turn = (x: number, y: number, z: number, a: number) => new Q().setFromAxisAngle(new V(x, y, z), a)
 
 type ArmFrame = {
+  child: ReturnType<typeof spectator> | null
   juggling?: CatchHand
   device: ReturnType<typeof phoneTarget>
   pos: V
@@ -164,6 +166,14 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   let palm = facing.clone()
   let weight = pocket
   let close = 0.24
+  if (frame.child) {
+    const { reach, settle } = frame.child
+    const wrist = local(.075 * side, -.26, .43).add(shoulder)
+    wrist.lerp(local(.036 * side, .09, -.08).add(knee), settle)
+    solve(wrist, local(side * .69, -.94, -.75), reach)
+    palm.multiply(turn(1, 0, 0, -1.46)).multiply(turn(0, 1, 0, -side * 1.36))
+    return { palm, weight: reach, close: .12 + .19 * settle }
+  }
   if (frame.juggling) {
     const hand = frame.juggling
     palm.multiply(hand.palm)

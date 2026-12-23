@@ -85,7 +85,7 @@ export function accessories(s: Skin, j: number, p: Person, data: Models) {
       frame,
     )
   }
-  if (p.feminine) {
+  if (p.feminine && !p.age) {
     for (const side of sides) {
       // A hoop hangs from the fitted lobe, just forward of the hair.
       const point = (i: number) =>

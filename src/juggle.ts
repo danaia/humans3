@@ -167,6 +167,7 @@ export type CatchHand = ReturnType<typeof hand>
 export class Routine {
   private readonly scores
   private set = -1
+  private sightline = { time: -1, focus: 0, elevation: 0 }
   private order: Trick[] = []
   constructor(private readonly scale: number, private readonly seed: number) {
     this.scores = new Map(tricks.map(name => [name, score(name, scale)]))
@@ -189,6 +190,12 @@ export class Routine {
       this.set = set
     }
     return this.order[index % tricks.length]
+  }
+  // The two spectators follow the same airborne targets as Nico.
+  // Reuse his sample when all three poses share a simulation tick.
+  watch(time: number) {
+    if (this.sightline.time !== time) this.sample(time)
+    return this.sightline
   }
   sample(time: number) {
     const t = time - Math.floor(time / phraseTime) * phraseTime
@@ -222,6 +229,7 @@ export class Routine {
     const lift = flash ? smooth(2.6, 4.1, t / beat) * smooth(8, 6, t / beat) : 0
     const focus = x / (.35 + sum)
     const elevation = y / (.35 + sum) + .16 * lift
+    this.sightline = { time, focus, elevation }
     return { balls, arms, base, focus, elevation, lift }
   }
 }

@@ -115,9 +115,10 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
     [1.04, 0.102, 0.124, -0.012],
     [1.12, 0.079, 0.098, 0],
   ]
+  const patternScale = p.age ? k : 1
   const rows = 54
   const profile = Array.from({ length: rows + 1 }, (_, i) =>
-    curve(section, mix(0.013, 1 + 0.144 / legs, i / rows)),
+    curve(section, mix(0.013, 1 + 0.144 * patternScale / legs, i / rows)),
   )
   // The spline clamps at the waistband. Stop at its first endpoint so
   // a lower-detail strip can't sample a repeated row with no normal.
@@ -153,15 +154,15 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
       const cap = mix(1, 0.02, smooth(-0.235 * k, -0.16 * k, y))
       return { x: x * cap, y, z: depth * cap, c: color, bind: upper }
     }
-    if (y < -0.224) {
+    if (y < -0.224 * patternScale) {
       const distance = y + thigh
       const w = smooth(0.109 * k, 0, abs(distance))
       return { x, y: distance < 0 ? distance : y, z: depth, c: color, bind: [distance < 0 ? lower : upper, bend, w] }
     }
     // Each trouser tube opens into half the waistband. Transition to the
     // pelvis bone through the seat so the seam stays joined in a long stride.
-    const join = smooth(-0.195, 0.02, y)
-    const belt = smooth(0.005, 0.144, y)
+    const join = smooth(-0.195, 0.02, y / patternScale)
+    const belt = smooth(0.005, 0.144, y / patternScale)
     const half = mix(p.seat + 0.002 * k, p.waist * 1.035, belt)
     const angle = Math.asin(side * sin(a))
     const arc = Math.max(0, (angle + pi / 3) * 0.6)
@@ -170,7 +171,7 @@ function leg(s: Skin, p: Person, side: number, pelvis: number) {
     const radius = mix(back ? 0.159 : 0.122, 0.112, belt) * p.depth
     const dz = radius * cos(arc) * Math.sign(cos(a)) * smooth(-pi / 2, -pi / 3, angle)
     const inside = smooth(-0.22, -0.95, side * sin(a))
-    const blend = mix(join, smooth(-0.186, -0.052, y), inside)
+    const blend = mix(join, smooth(-0.186, -0.052, y / patternScale), inside)
     return { x: mix(x, span, blend), y, z: mix(depth, dz, blend), c: color, bind: [upper, pelvis, blend] }
   }
   const end = tights ? profile.findIndex(([t]) => (t - 1) * legs >= -0.16 * k) : last
