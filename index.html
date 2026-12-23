@@ -10,7 +10,7 @@
     <main>
       <canvas
         id="view"
-        aria-label="Three-dimensional street with 18 walkers and three sidewalk readers. Click a person to follow or use the arrow keys to cycle through the crowd."
+        aria-label="Three-dimensional street with 22 walkers and three sidewalk readers. Click a person to follow or use the arrow keys to cycle through the crowd."
       ></canvas>
       <header>
         <h1><img src="/stride.svg" alt="" />Stride</h1>
@@ -22,6 +22,25 @@
           <div class="options" id="scenarios" hidden>
             <button id="automatic" role="switch" aria-checked="true">Automatic events<span></span></button>
           </div>
+        </div>
+        <div class="drop" id="effects" hidden>
+          <button id="realism" aria-label="Realism" title="Realism settings" aria-controls="processing" aria-expanded="false">
+            <span>Realism</span>
+          </button>
+          <section id="processing" class="options" aria-label="Realism settings" hidden>
+            <div class="title">
+              <h2>Realism</h2>
+              <button id="enhance" role="switch" aria-checked="true" aria-label="Enable realism" title="Toggle realism (B)"><span></span></button>
+            </div>
+            <div id="mix"></div>
+            <h3>Quality</h3>
+            <div id="quality" role="group" aria-label="Rendering quality"></div>
+            <div id="adjustments"></div>
+            <div class="actions">
+              <button id="compare" title="Compare with original (B)">Show original</button>
+              <button id="restore">Reset</button>
+            </div>
+          </section>
         </div>
         <button id="help" title="Controls (?)" aria-label="Controls"></button>
         <button id="expand" title="Full screen (F)" aria-label="Full screen"></button>
@@ -127,6 +146,8 @@
           <dd>R</dd>
           <dt>Toggle skeleton</dt>
           <dd>S</dd>
+          <dt>Toggle realism</dt>
+          <dd>B</dd>
           <dt>Full screen</dt>
           <dd>F</dd>
         </dl>

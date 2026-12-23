@@ -4,6 +4,7 @@ import './styles.css'
 import {
   createElement,
   Camera,
+  Aperture,
   CircleQuestionMark,
   ChevronDown,
   ChevronLeft,
@@ -33,6 +34,8 @@ import { actions, closePass, population, handStyles, walkAround } from './crowd'
 import { portraits } from './portrait'
 import { contactMap, street } from './street'
 import { actor } from './actor'
+import { RealismRenderer } from './realism'
+import { realismControls } from './realismControls'
 import { focalPixels } from './lod'
 
 const el = (id: string) => document.getElementById(id)!
@@ -43,6 +46,7 @@ const defaultSpeed = 0.875
 const speedLabel = el('speed').querySelector('span')!
 speedLabel.textContent = defaultSpeed + '×'
 const icon = (node: Parameters<typeof createElement>[0]) => createElement(node, { 'aria-hidden': 'true' })
+el('realism').prepend(icon(Aperture))
 el('scenario').prepend(icon(Footprints))
 el('scenario').append(icon(ChevronDown))
 el('help').append(icon(CircleQuestionMark))
@@ -63,7 +67,8 @@ async function start() {
   renderer.shadowMap.type = T.PCFSoftShadowMap
   const scene = new T.Scene()
   renderer.localClippingEnabled = true
-  const propClip = street(scene)
+  const { propClip, daylight } = street(scene)
+  const realism = new RealismRenderer(renderer)
   const camera = new T.PerspectiveCamera(32, 1, 0.04, 60)
   const atlas = await portraits()
   const contact = contactMap()
@@ -87,11 +92,19 @@ async function start() {
     snap = true
   let rate = 0,
     dirty = true
+  let accumulating = false
+  function refreshEffects() {
+    daylight(realism.supported ? realism.settings.strength / 100 : 0)
+    realism.reset()
+    dirty = true
+  }
+  const toggleRealism = realismControls(realism, refreshEffects)
   function resize() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
     renderer.setSize(innerWidth, innerHeight, false)
     camera.aspect = innerWidth / innerHeight
     camera.updateProjectionMatrix()
+    realism.reset()
     dirty = true
   }
   window.addEventListener('resize', resize)
@@ -341,6 +354,7 @@ async function start() {
       const edge = subject ? smooth(0, 0.38, edgeDistance) : walkers[i].opacity
       actors[i].setView(opacity, focal / Math.max(0.1, depth), edge)
     }
+    if (snap) realism.reset()
     snap = false
     dirty =
       dest.distanceToSquared(camera.position) > 0.000001 ||
@@ -349,12 +363,15 @@ async function start() {
   }
   function togglePlay(value = !playing) {
     playing = value
+    realism.reset()
+    dirty = true
     el('play').replaceChildren(icon(value ? Pause : Play))
     el('play').title = value ? 'Pause (Space)' : 'Play (Space)'
     el('play').setAttribute('aria-label', value ? 'Pause' : 'Play')
   }
   function toggleBones() {
     skeleton = !skeleton
+    realism.reset()
     el('bones').setAttribute('aria-pressed', String(skeleton))
     dirty = true
   }
@@ -427,6 +444,13 @@ async function start() {
         )
     },
   )
+  el('realism').onclick = () => {
+    const open = el('processing').hidden
+    closeMenus()
+    showGait(false)
+    el('realism').setAttribute('aria-expanded', String(open))
+    el('processing').hidden = !open
+  }
   el('scenario').onclick = () => {
     const open = el('scenarios').hidden
     closeMenus()
@@ -532,7 +556,7 @@ async function start() {
   document.addEventListener('keydown', (e) => {
     if (dialog.open || e.altKey || e.ctrlKey || e.metaKey) return
     const key = e.key.toLowerCase()
-    if (key === ' ' && e.target instanceof HTMLElement && e.target.closest('#scenarios')) return
+    if (key === ' ' && e.target instanceof HTMLElement && e.target.closest('#scenarios, #effects')) return
     if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
     if (key === 'escape') {
       if (document.querySelector('.options:not([hidden])')) closeMenus()
@@ -546,6 +570,7 @@ async function start() {
       rate += 1 / 30
       dirty = true
     } else if (key === 'r') regenerate()
+    else if (key === 'b') toggleRealism()
     else if (key === 's') toggleBones()
     else if (key === 'f') el('expand').click()
     else if (key === '?') dialog.showModal()
@@ -626,7 +651,11 @@ async function start() {
   function draw(time: number) {
     const dt = clamp((time - previous) / 1000, 0, 0.1)
     previous = time
-    if (!playing && !dirty) return
+    if (!playing && !dirty) {
+      if (accumulating) renderFrame()
+      return
+    }
+    if (!playing) realism.reset()
     if (playing) rate += dt * speed
     // Also consume the fractional tick so slow motion advances every display frame.
     while (rate > 0) {
@@ -641,8 +670,12 @@ async function start() {
     updateActivity()
     actors.forEach((actor, i) => actor.update(skeleton && (follow < 0 || follow === i)))
     positionCamera(dt)
-    renderer.render(scene, camera)
+    renderFrame()
   }
+  function renderFrame() {
+    accumulating = realism.render(scene, camera, camera.position.distanceTo(look), skeleton, !playing && !dirty)
+  }
+  canvas.addEventListener('webglcontextrestored', refreshEffects)
   renderer.setAnimationLoop(draw)
 }
 start().catch((e) => {

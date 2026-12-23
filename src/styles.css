@@ -120,6 +120,7 @@ button:focus-visible {
 }
 aside > button,
 #scenario,
+#realism,
 nav,
 .options,
 #tracking,
@@ -436,18 +437,18 @@ dd {
   background: var(--lime);
   color: black;
 }
-#gait label {
+:is(#gait, #processing) label {
   display: flex;
   justify-content: space-between;
   margin: 17px 0 7px;
   font-weight: 550;
   font-size: 13px;
 }
-#gait output {
+:is(#gait, #processing) output {
   font-variant-numeric: tabular-nums;
   color: var(--lime);
 }
-#gait input {
+:is(#gait, #processing) input {
   width: 100%;
   accent-color: var(--lime);
   margin: 0;
@@ -474,7 +475,7 @@ dd {
     top: 64px;
   }
 }
-#scenario {
+:is(#scenario, #realism) {
   font-size: var(--ui);
   height: 3em;
   padding: 0 1.12em;
@@ -487,8 +488,8 @@ dd {
 #scenario svg:last-child {
   width: 1em;
 }
-#scenario:hover,
-#scenario[aria-expanded='true'] {
+:is(#scenario, #realism):hover,
+:is(#scenario, #realism)[aria-expanded='true'] {
   background: #383633ef;
 }
 #scenarios {
@@ -517,14 +518,14 @@ dd {
   border-radius: 0 0 0.75em 0.75em;
   font-size: 0.86em;
 }
-#automatic span {
+:is(#automatic, #enhance) span {
   width: 2.25em;
   height: 1.27em;
   background: #ffffff40;
   padding: 0.16em;
   border-radius: 1em;
 }
-#automatic span::after {
+:is(#automatic, #enhance) span::after {
   content: '';
   display: block;
   width: 0.95em;
@@ -532,10 +533,10 @@ dd {
   background: white;
   border-radius: 50%;
 }
-#automatic[aria-checked='true'] span {
+:is(#automatic, #enhance)[aria-checked='true'] span {
   background: var(--lime);
 }
-#automatic[aria-checked='true'] span::after {
+:is(#automatic, #enhance)[aria-checked='true'] span::after {
   background: #1c1b19;
   margin-left: auto;
 }
@@ -553,7 +554,7 @@ dd {
     display: none;
   }
   #scenarios {
-    right: -38px;
+    right: -44px;
   }
 }
 @media (max-width: 380px) {
@@ -609,5 +610,115 @@ dd {
   }
   :is(#styles, #hands) button {
     height: 31px;
+  }
+}
+#realism svg {
+  width: 1.32em;
+}
+#realism.enabled svg {
+  color: var(--lime);
+}
+#effects {
+  position: static;
+}
+#processing {
+  top: calc(100% + 0.66em);
+  bottom: auto;
+  right: 0;
+  min-width: 0;
+  width: min(302px, 94vw);
+  padding: 18px 20px;
+  font-size: 14px;
+  background: rgba(20, 19, 19, 0.91);
+  max-height: calc(100dvh - 148px);
+  overflow: auto;
+  border-radius: 20px;
+}
+#processing h2 {
+  font-size: 17px;
+}
+#processing .title {
+  margin: 0;
+}
+#processing #enhance {
+  width: auto;
+  height: 24px;
+  padding: 0;
+  font-size: 16px;
+}
+#processing h3 {
+  font: 550 13px 'Inter Variable', sans-serif;
+  margin: 17px 0 8px;
+}
+#processing input {
+  display: block;
+  cursor: pointer;
+}
+#quality,
+#processing .actions {
+  display: flex;
+  gap: 5px;
+}
+#processing .actions {
+  margin-top: 20px;
+}
+#processing :is(#quality, .actions) button {
+  justify-content: center;
+  background: #ffffff12;
+  padding: 0 0.5em;
+  font-size: 13px;
+}
+#processing :is(#quality, .actions) button:hover {
+  background: #ffffff30;
+}
+#processing #quality button[aria-pressed=true] {
+  color: black;
+  background: var(--lime);
+}
+#processing #restore {
+  width: 32%;
+}
+@media (max-width: 850px) {
+  #realism span {
+    display: none;
+  }
+  #realism {
+    width: 3em;
+    padding: 0;
+  }
+}
+@media (max-width: 720px) {
+  #realism {
+    height: 2.65em;
+    width: 2.65em;
+  }
+
+}
+@media (max-width: 430px) {
+  #scenario {
+    font-size: 12px;
+    padding: 0 0.65em;
+  }
+  h1 {
+    font-size: 7vw;
+  }
+  #processing,
+  #scenarios {
+    min-width: 0;
+    position: fixed;
+    right: 10px;
+    top: max(64px, calc(env(safe-area-inset-top) + 46px));
+  }
+}
+@media (max-width: 355px) {
+  #scenario {
+    font-size: 0;
+    width: 37px;
+    height: 37px;
+    border-radius: 12px;
+  }
+  #scenario svg:first-child {
+    display: block;
+    font-size: 15px;
   }
 }

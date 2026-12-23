@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { seededRandom, noise, clamp } from './identity'
+import { canopy, pavementDetail } from './streetDetail'
 import { pi } from './walk'
 
 // One repeat of worn paint, with grain at three scales.
@@ -36,7 +37,8 @@ function pavement(crossing: boolean) {
 
 export function street(scene: T.Scene) {
   scene.background = new T.Color(0xffefd9)
-  scene.fog = new T.FogExp2(0xffe6cf, 0.021)
+  const fog = new T.FogExp2(0xffe6cf, 0.021)
+  scene.fog = fog
   const light = new T.DirectionalLight(0xffe2c0, 2.78)
   light.position.set(5.6, 14, 6.825)
   light.castShadow = true
@@ -45,20 +47,24 @@ export function street(scene: T.Scene) {
   light.shadow.normalBias = 0.009
   light.shadow.bias = -0.00018
   light.shadow.radius = 2
-  scene.add(light, new T.HemisphereLight(0xfff6ee, 0xb8adab, 1.48))
+  const sky = new T.HemisphereLight(0xfff6ee, 0xb8adab, 1.48)
+  scene.add(light, sky)
   const fill = new T.DirectionalLight(0xd1e3ff, 0.68)
   fill.position.set(-4, 4, -3)
   scene.add(fill)
   const rng = seededRandom(306)
   const staticParts: T.BufferGeometry[] = []
   const props: T.BufferGeometry[] = []
-  function add(geo: T.BufferGeometry, x: number, y: number, z: number, c: string, angle = 0) {
+  const crowns: T.BufferGeometry[] = []
+  const centers: T.Vector4[] = []
+  const paving = pavementDetail()
+  function add(geo: T.BufferGeometry, x: number, y: number, z: number, c: string, angle = 0, parts = y > 0.13 ? props : staticParts) {
     const color = new T.Color(c)
     const rgb = new Float32Array(geo.getAttribute('position').count * 3)
     for (let i = 0; i < rgb.length; i += 3) color.toArray(rgb, i)
     geo.setAttribute('color', new T.BufferAttribute(rgb, 3))
     geo.rotateY(angle).translate(x, y, z)
-    ;(y > 0.13 ? props : staticParts).push(geo)
+    parts.push(geo)
   }
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, c: string, angle = 0) =>
     add(new T.BoxGeometry(w, h, d), x, y, z, c, angle)
@@ -67,6 +73,7 @@ export function street(scene: T.Scene) {
   function ground(z: number, h: number, crossing: boolean) {
     const map = crossing ? paint : asphalt
     const mesh = new T.Mesh(new T.PlaneGeometry(7, h), new T.MeshStandardMaterial({ map, roughness: 0.95 }))
+    paving.apply(mesh.material)
     mesh.rotation.x = -pi / 2
     mesh.position.z = z
     mesh.receiveShadow = true
@@ -82,12 +89,18 @@ export function street(scene: T.Scene) {
   facade.anisotropy = 8
   const wall = new T.MeshLambertMaterial({ map: facade, color: 0xc0c9db })
   function bay(x: number, z: number, angle: number, width: number, color: string) {
-    const panel = new T.PlaneGeometry(width, 11.2)
+    // Extend below the paving and its backing. A subpixel gap at the
+    // wall foot otherwise exposes the sky to jittered portrait samples.
+    const overlap = 0.025
+    const panel = new T.PlaneGeometry(width, 11.2 + overlap)
     const uv = panel.attributes.uv
-    for (let i = 0; i < uv.count; i++) uv.setX(i, 0.5 + (uv.getX(i) - 0.5) * width / 11.2)
+    for (let i = 0; i < uv.count; i++) {
+      uv.setX(i, 0.5 + (uv.getX(i) - 0.5) * width / 11.2)
+      if (uv.getY(i) === 0) uv.setY(i, -overlap / 11.2)
+    }
     const shop = new T.Mesh(panel, wall)
     shop.rotation.y = angle
-    shop.position.set(x, 5.6, z)
+    shop.position.set(x, 5.6 - overlap / 2, z)
     shop.receiveShadow = true
     scene.add(shop)
     const dx = Math.sin(angle), dz = Math.cos(angle)
@@ -174,19 +187,40 @@ export function street(scene: T.Scene) {
             z = tz + r * Math.cos(a),
             y = 4.85 + 1.53 * rng() - 0.53 * r
           const leaf = ['#78823e', '#556531', '#798641', '#394c2b', '#9e9b40'][Math.floor(rng() * 5)]
-          const g = new T.SphereGeometry(0.22 + 0.28 * rng(), 6, 4)
+          const radius = 0.22 + 0.28 * rng()
+          const g = new T.SphereGeometry(radius, 6, 4)
           const pos = g.getAttribute('position')
           for (let k = 0; k < pos.count; k++) {
             const scale = 0.75 + 0.59 * rng()
             pos.setXYZ(k, pos.getX(k) * scale, pos.getY(k) * scale, pos.getZ(k) * scale)
           }
           g.computeVertexNormals()
-          add(g, x, y, z, leaf)
+          add(g, x, y, z, leaf, 0, crowns)
+          centers.push(new T.Vector4(x, y, z, radius))
         }
       }
     }
   }
+  // Close subpixel gaps between the slabs. Otherwise a jittered ray can
+  // sample the sky through the sidewalk and scatter it into the lens blur.
+  const bedding = new T.Mesh(new T.PlaneGeometry(23, 18), new T.MeshBasicMaterial({ color: 0x6c6559 }))
+  bedding.rotation.x = -pi / 2
+  bedding.position.y = -.012
+  scene.add(bedding)
   const clip = new T.Plane()
+  const leaves = canopy(centers, clip)
+  scene.add(leaves)
+  const crownGeometry = mergeGeometries(crowns)
+  const core = crownGeometry.attributes.position.clone()
+  let vertex = 0
+  crowns.forEach((g, i) => {
+    const p = centers[i]
+    for (let j = 0; j < g.attributes.position.count; j++) core.setXYZ(vertex++, p.x, p.y, p.z)
+  })
+  crownGeometry.morphAttributes.position = [core]
+  const crown = new T.Mesh(crownGeometry, new T.MeshLambertMaterial({ vertexColors: true, clippingPlanes: [clip] }))
+  crown.receiveShadow = crown.castShadow = true
+  scene.add(crown)
   for (const parts of [staticParts, props]) {
     const city = new T.Mesh(
       mergeGeometries(parts),
@@ -195,10 +229,32 @@ export function street(scene: T.Scene) {
         clippingPlanes: parts === props ? [clip] : [],
       }),
     )
+    if (parts === staticParts) paving.apply(city.material)
     city.receiveShadow = city.castShadow = true
     scene.add(city)
   }
-  return clip
+  // Blend the lighting before rendering so the grade retains skin tones
+  // and highlights. Street units are metres, including the fog falloff.
+  function daylight(amount: number) {
+    paving.weathering.value = amount
+    crown.morphTargetInfluences![0] = amount
+    crown.visible = amount < 1
+    bedding.visible = leaves.visible = amount > 0
+    const plane = leaves.geometry.attributes.position
+    const uv = leaves.geometry.attributes.uv
+    for (let i = 0; i < plane.count; i++) {
+      plane.setXY(i, (uv.getX(i) - .5) * amount, (uv.getY(i) - .5) * amount)
+    }
+    plane.needsUpdate = true
+    light.color.setHex(0xffe2c0).lerp(new T.Color(0xffeed6), amount)
+    light.intensity = 2.78 + .49 * amount
+    sky.color.setHex(0xfff6ee).lerp(new T.Color(0xc1ddff), amount)
+    sky.groundColor.setHex(0xb8adab).lerp(new T.Color(0xdcc6b4), amount)
+    fill.color.setHex(0xd1e3ff).lerp(new T.Color(0xa4caff), amount)
+    fog.color.setHex(0xffe6cf).lerp(new T.Color(0xc7daf2), amount)
+    fog.density = .021 - .011 * amount
+  }
+  return { propClip: clip, daylight }
 }
 
 // Soft contact immediately under the shoe even in the shade.

@@ -7,6 +7,31 @@ npm ci
 npm run dev
 ```
 
+## Realism on Mac
+
+Open **Realism** (the aperture icon on narrow screens) to adjust the image while walking or paused. Press **B** or choose **Show original** to compare the same camera and cast. **Intensity** mixes the lighting, surface detail and camera effects. At zero the viewer renders directly to the canvas. Settings are saved in this browser. **Reset** restores the starting look.
+
+- **Balanced** starts with a 2.4 megapixel limit for the scene buffers. **Fast** limits them to 1.2 megapixels and uses fewer shading and lens samples. **High** allows 4.2 megapixels for larger Retina displays. The canvas and controls stay the same size. High and Balanced look identical when the drawing buffer fits both budgets.
+- **Exposure** changes brightness in stops before highlight compression. **Contact shading** adjusts screen-space ambient occlusion around nearby surfaces. **Highlight glow** diffuses bright areas.
+- **Depth of field** follows the camera target. Try **Portrait** to soften the storefront behind a face. Set it to zero to study the full scene. Skeleton mode disables defocus to keep the rig legible.
+
+The effect runs locally in WebGL 2. Without `EXT_color_buffer_float`, Stride keeps the original render path and hides the Realism menu. No model server or NVIDIA hardware is needed. The separate WebGPU cloth solver remains optional.
+
+### Renderer integration
+
+`src/realism.ts` owns the offscreen buffers and fullscreen passes. For a perspective camera with a standard centered projection, replace the final scene draw with the following pattern.
+
+```ts
+const effects = new RealismRenderer(renderer)
+
+// After updating the scene and camera each frame
+effects.render(scene, camera, camera.position.distanceTo(target))
+```
+
+Call `effects.reset()` after cuts and changes to the lighting or settings. For a paused view, reset once and call `effects.render(scene, camera, focusDistance, false, true)` until it returns false. This resolves eight jittered samples without additional simulation ticks. Call `effects.dispose()` when retiring the renderer.
+
+The pipeline uses linear half-float color and depth, half-resolution occlusion with depth-aware filtering, camera reprojection, lens blur, highlight diffusion and a filmic curve. It rejects history using depth and local color because the walkers have no separate motion vectors. Fast movement can still cause shimmer or soft edges. The sidewalk grain and instanced leaves are seeded scene details in `src/streetDetail.ts`. They remain anchored during playback. Upscaling uses spatial filtering and the temporal pass operates at the internal render size.
+
 ## Follow a walk
 
 - Click a person to follow them. The left and right arrows cycle through all 25 people. The numbers 1–9 select the first nine. Esc returns to the street.
