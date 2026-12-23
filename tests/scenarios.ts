@@ -353,7 +353,7 @@ for (const seed of [1, 4, 7, 12, 18]) {
     if (k % 6 !== 0) continue
     const frames = crowd.map(pose)
     for (const w of crowd)
-      if (w.station) {
+      if (w.station && !(w.p.age && w.speed)) {
         const a = frames[w.id]
         if (w.reader !== !!a.phone || w.speed !== 0 || a.limbs.some((l) => !l.foot.planted))
           throw Error('Stationary person lost stance or has the wrong prop')
@@ -374,11 +374,13 @@ for (const seed of [1, 4, 7, 12, 18]) {
           b = frames[j]
         const space = a.pos.distanceTo(b.pos)
         if (space > 1.7) continue
-        closest = Math.min(closest, space)
+        const bothChildren = crowd[i].p.age && crowd[j].p.age
+        if (!bothChildren) closest = Math.min(closest, space)
         // Close passes depend on both builds. Check their actual personal
         // space and limb volumes rather than the previous fixed 74 cm gap.
         if (space < crowd[i].clearance + crowd[j].clearance - 0.005) throw Error('Lost body clearance')
-        if (a.chest.distanceTo(b.chest) < 0.55 || a.head.distanceTo(b.head) < 0.44)
+        const scale = bothChildren ? (crowd[i].p.scale + crowd[j].p.scale) / 2 : 1
+        if (a.chest.distanceTo(b.chest) < 0.55 * scale || a.head.distanceTo(b.head) < 0.44 * scale)
           throw Error('Bodies overlapped')
         for (const l of a.limbs)
           for (const r of b.limbs) {

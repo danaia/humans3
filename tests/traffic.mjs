@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { identity } from '../src/identity.ts'
-import { Walker } from '../src/crowd.ts'
+import { Walker, population } from '../src/crowd.ts'
 import { forecastTraffic } from '../src/traffic.ts'
 import { pose } from '../src/walk.ts'
 
@@ -130,3 +130,23 @@ assert(gain[0] < .05 && gain[4] < .05 && gain[2] > .15 && gain[2] < .31)
 assert.equal(overtake(1001, true).profile.length, 2, 'Stopping must cancel a burst')
 const steady = overtake(1005)
 assert(steady.lowest < .8 && steady.profile.length === 0, 'Some walkers should keep their usual cadence')
+
+// Follow the distant pedestrians through the old shop-corner boundary,
+// all the way across the plaza and out along the opposite stretch.
+const block = population(1)
+const arrivals = block.filter(w => w.axis === 'z' && w.center.pos.z * w.dir < -9)
+for (const dir of [-1, 1]) assert(arrivals.some(w => w.dir === dir))
+const through = new Set()
+for (let i = 0; i < 80 * 60; i++) {
+  for (const w of block) w.tick(1 / 60, block)
+  for (const w of arrivals) {
+    const { x, z } = w.center.pos
+    if (Math.abs(z) < 33) assert.equal(w.opacity, 1)
+    if (Math.abs(z) > 9) {
+      assert(Math.abs(x) > 4.75 + .16 + w.clearance)
+      assert(Math.abs(x) + w.clearance < 7.5 - .14)
+    }
+    if (z * w.dir > 10 && !w.trips) through.add(w.id)
+  }
+}
+assert.equal(through.size, arrivals.length)

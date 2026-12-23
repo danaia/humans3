@@ -63,6 +63,14 @@ const roles: Look[] = [
   ['tee', 'jeans', '#275963', '#282b3c'],
   ['zip', 'jeans', '#dc7088', '#354e79'],
   ['hoodie', 'joggers', '#e8a11b', '#25485a'],
+  ['field', 'jeans', '#b85d3a', '#373f51'],
+  ['puffer', 'cargo', '#536267', '#4e4639'],
+  ['zip', 'jeans', '#936631', '#333c4c'],
+  ['blouse', 'wide', '#ebddc8', '#6f5546'],
+  ['mock', 'pleats', '#3c566d', '#cab4a0'],
+  ['hoodie', 'jeans', '#98463e', '#373439'],
+  ['field', 'tailored', '#a39a7a', '#414031'],
+  ['tee', 'jeans', '#638981', '#252c39'],
 ]
 
 export function outfitFor(feminine: boolean, outfit: number) {

@@ -1,6 +1,6 @@
 import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
-import { stage, audiencePlace, sitting } from './audience'
+import { stage, audiencePlace, sitting, cues, applause } from './audience'
 import { Routine } from './juggle'
 import { jogCourse, jogSteer, nextRoute } from './jog'
 import { frameReach, frontAxle, supportedStep } from './rollator'
@@ -24,7 +24,7 @@ const finalLead = brakeSpeed * settleDistance
 // Travel is signed along the street (x) or sidewalk (z). The perpendicular
 // coordinate is always in world metres, also when comparing opposing flows.
 type Axis = 'x' | 'z'
-const ends = { x: 11.2, z: 8.75 }
+const ends = { x: 11.2, z: 35.4 }
 const fadeLength = 1.7
 const pairLane = 5.3
 const pairApproach = 1.8
@@ -125,6 +125,18 @@ export function population(seed: number) {
     child.show = show
     crowd.push(child)
   }
+  // Continue each sidewalk through the plaza. Seed both the arriving
+  // and departing stretches so the block is already active at startup.
+  const approaches = [
+    // z, face, gait. Each flow keeps to the same side through the crossing.
+    [-15.7, 11, 2], [15.9, 6, 5], [-22.6, 1, 0], [26.8, 8, 3],
+    [-31.5, 4, 1], [33.2, 10, 0], [22.4, 2, 5], [-19.2, 7, 1],
+  ]
+  for (const [i, [z, face, style]] of approaches.entries()) {
+    const dir = i % 2 ? -1 : 1
+    const p = identity(seed * 90217 + i * 2137, face, style, crowd.length)
+    crowd.push(new Walker(p, crowd.length, 0, 0, ['z', dir, z, -dir * 6.22]))
+  }
   return crowd
 }
 
@@ -164,6 +176,7 @@ export class Walker {
   }
   readonly routine?: Routine
   show?: Routine
+  private approach?: Step[]
   readonly station: (typeof sidewalk)[number] | undefined
   get reader() {
     return !!this.station && !this.p.juggler && !this.p.age
@@ -256,7 +269,7 @@ export class Walker {
     this.axis = axis
     this.jogTarget = this.lane = lane
     this.dir = dir
-    this.clearance = p.juggler ? .56 : p.rollator ? .37 : Math.max(
+    this.clearance = p.age ? .29 * p.scale : p.juggler ? .56 : p.rollator ? .37 : Math.max(
       0.301,
       0.312 + (p.shoulder - 0.18) * 0.72 + 0.014 * p.mass + (p.bag ? 0.014 : 0),
     )
@@ -267,6 +280,10 @@ export class Walker {
       this.prev = this.plan(0, 0, 0, -1, -1)
       this.now = this.plan(0, 0, 0, 1, 0)
       this.next = this.plan(0, 0, 0, -1, 1)
+      if (p.age) {
+        this.approach = this.audienceSteps(p.age)
+        this.followApproach()
+      }
       return
     }
     this.phase = id === 0 ? 0.022 : p.phase
@@ -372,7 +389,53 @@ export class Walker {
       duration,
     }
   }
+  private audienceSteps(age: number) {
+    const p = this.p
+    const { strides } = cues(age)
+    const yaw = this.heading
+    // The hips travel halfway between successive footprints. A short
+    // first and last transfer let both shoes start and finish together.
+    return Array.from({ length: strides + 4 }, (_, i) => {
+      const n = i - 1
+      const side = n % 2 ? -1 : 1
+      const step = this.plan(0, 0, 0, side, n)
+      const at = clamp(n - .5, 0, strides)
+      step.duration = 60 / p.cadence
+      step.pos.addScaledVector(forward(yaw), (at - strides) * p.step)
+      step.print.addScaledVector(forward(yaw), (clamp(n, 0, strides) - strides) * p.step)
+      if (n > 0 && n <= strides) {
+        const speed = n === 1 || n === strides ? .72 : 1
+        step.velocity.copy(forward(yaw)).multiplyScalar(speed * p.step / step.duration)
+        if (n < strides) {
+          step.move = .86 * speed
+          step.print.addScaledVector(across(yaw), -side * .069 * p.scale)
+        }
+      }
+      return step
+    })
+  }
+  private approachAt(time: number) {
+    const steps = this.approach!
+    const elapsed = (time - cues(this.p.age!).start) / steps[0].duration
+    const u = clamp(elapsed, 0, steps.length - 3)
+    const index = 1 + Math.floor(u)
+    const now = steps[index]
+    return { prev: steps[index - 1], now, next: elapsed < 0 ? steps[0] : steps[index + 1], phase: u % 1 }
+  }
+  private followApproach() {
+    const { prev, now, next, phase } = this.approachAt(this.time)
+    this.prev = prev
+    this.now = now
+    this.next = next
+    this.phase = phase
+    if (next === this.approach!.at(-1)) this.approach = undefined
+  }
   predict(seconds: number, out: V) {
+    if (this.approach) {
+      const { now, next, phase } = this.approachAt(this.time + seconds)
+      pathAt(now, next, phase, out)
+      return
+    }
     const { now, next, p } = this
     const remaining = (1 - this.phase) * now.duration
     if (this.station || seconds <= remaining) {
@@ -415,6 +478,8 @@ export class Walker {
   get status() {
     if (this.dialogue) return this.dialogue.speaking > 0.1 ? 'Talking' : 'Listening'
     if (this.p.age) {
+      if (this.speed) return 'Walking over'
+      if (applause(this.time, this.p.age).raise) return 'Applauding'
       const u = sitting(this.time, this.p.age)
       return u === 0 ? 'Watching' : u < 1 ? 'Sitting down' : 'Seated'
     }
@@ -799,7 +864,8 @@ export class Walker {
     const detour = nearby.some((o) => o.lane === this.lane && o.action)
     const room = oncoming && !detour ? 0.54 : 0.84
     const main = this.axis === 'x' && !this.callSide
-    const margin = this.callSide ? 0.26 : 0.78
+    // Ease inward before the shop columns start at nine metres.
+    const margin = this.callSide ? .26 : .78 - .09 * smooth(6.5, 8.4, Math.abs(now.d))
     const low = main ? Math.max(-3.08, this.lane - room) : this.lane - margin
     const high = main ? Math.min(3.08, this.lane + room) : this.lane + margin
     const speed = (p.step * p.cadence) / 60
@@ -828,6 +894,10 @@ export class Walker {
           }
           continue
         }
+        // A stopped sidewalk queue may be waiting on the walking frame
+        // for several seconds. Try the clear side after yielding a moment.
+        // The swept foot and body checks still guard every proposed step.
+        if (this.axis === 'x' && this.settled > .9 && o.speed < .15 && !o.companion) continue
         if (gap < 0 || gap > 3.4 || cross < -0.7 || cross > 3.4) continue
         // A crossing foot needs room beyond the torso. When both could
         // reach the intersection on their next step, give priority to the
@@ -1148,6 +1218,7 @@ export class Walker {
       if (this.time >= this.forecast.refreshAt) forecastTraffic(others, this.time)
     } else if (this.forecast.refreshAt) this.forecast.reset()
     this.time += dt
+    if (this.approach) this.followApproach()
     if (this.callSide && this.dialogue) {
       const phrase = phoneCall(this.time, this.callSide, this.p.seed)
       // Ease jaw motion between syllables, especially on a short reply.

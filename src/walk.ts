@@ -165,7 +165,7 @@ export function pose(w: Walker) {
   const { bend, reach: take, scan } = g
   const facing = rot(yaw)
   const act = w.routine?.sample(t)
-  const child = p.age ? spectator(w) : null
+  const child = p.age ? spectator(w, pos.x, pos.z) : null
   const slow = (channel: number, rate = 0.7) => drift(t * rate, p.seed + channel)
   const wave = pi * (u + (now.side < 0 ? 1 : 0))
   const motion = w.motion.sample(wave)
@@ -314,7 +314,7 @@ export function pose(w: Walker) {
     .013 * sin(2 * wave - .48) * drive + .009 * breath
   if (p.rollator) pitch = .518 + .045 * limp + .017 * sin(2 * wave - .4) * drive + .015 * breath + .022 * slow(12, .35)
   if (act) pitch = .035 + act.base[3] + .007 * breath - .055 * act.lift
-  if (child) pitch = .015 + .63 * child.fold - .068 * child.settle + .018 * slow(12) + .007 * breath
+  if (child) pitch = .015 + .63 * child.fold - .068 * child.settle + child.bounce + .018 * slow(12) + .007 * breath
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
   // Short shuffling steps turn the trunk together. A full stride lets
   // the shoulders counter-rotate and start a change of heading first.
@@ -331,7 +331,8 @@ export function pose(w: Walker) {
   // so the eyes can stay on the approaching person. Keep the grip steady.
   const avoid = w.brace * (1 - bend) * (1 - g.reading) * (w.callSide ? .38 : 1)
   const roll = act ? .16 * act.base[5] : p.rollator ? -.048 * load + .019 * avoid : p.runner ? -.8 * w.bank - .039 * load + .082 * avoid : motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance + .052 * avoid
-  const chestQ = rot(yaw + twist + 0.021 * slow(13) + 0.48 * pivot, pitch, roll)
+  const clapTurn = child && p.age === 9 ? child.raise * (.061 - .084 * child.open) : 0
+  const chestQ = rot(yaw + twist + 0.021 * slow(13) + 0.48 * pivot + clapTurn, pitch, roll + .031 * (child?.sway ?? 0))
   // The lower back curves slightly forward, then the rib cage settles
   // back above the hips. Release that counter-curve during a full bend.
   const lumbar = p.scale * 0.012 * (1 - bend)
@@ -381,23 +382,23 @@ export function pose(w: Walker) {
     face.nod += 0.125 * response - 0.053 * emphasis
   }
   if (child) {
-    face.smile += .29 + .11 * slow(78, .75)
+    face.smile = clamp(face.smile + .38 + .09 * slow(78, .75) + .53 * child.grin)
     face.lift += .23 + .11 * slow(26)
-    face.jaw += .095 + .05 * slow(28)
+    face.jaw += .095 + .05 * slow(28) + .11 * child.grin
   }
   const lookUp = child?.aim(chest.y + p.earRise) ?? 0
   const freeLook = act || child ? 0 : 1 - Math.max(bend, pickup, read, Math.abs(scan))
   const attention = w.attention
   const turnWeight = freeLook * (w.callSide ? .55 : 1)
   // Watch the top of the pattern. The eyes lead a smaller head turn.
-  const turnHead = child ? -.39 * child.turn + .024 * slow(16) : act ? .36 * act.focus + .016 * slow(16) :
+  const turnHead = child ? -.39 * child.turn + .86 * child.glance + .024 * slow(16) : act ? .36 * act.focus + .016 * slow(16) :
     motion.look * drive +
     0.026 * slow(16) +
     0.92 * scan -
     0.12 * read -
     0.18 * bend +
     turnWeight * attention.headYaw
-  const nod = child ? -.69 * lookUp + .35 * child.fold + .024 * slow(17) : act ? -.117 - .37 * act.elevation + .024 * slow(17) :
+  const nod = child ? -.69 * lookUp + .35 * child.fold + .38 * child.glance - .5 * child.bounce + .024 * slow(17) : act ? -.117 - .37 * act.elevation + .024 * slow(17) :
     p.gaze +
     motion.nod * drive +
     0.027 * slow(17, 0.35) +
@@ -411,8 +412,8 @@ export function pose(w: Walker) {
   const headQ = rot(yaw + turnHead, nod, cant)
   // Residual gaze is relative to the rotating skull. As the head catches
   // up, the irises recenter instead of adding the same turn twice.
-  const eyeYaw = child ? -.61 * child.turn : act ? .93 * act.focus : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
-  const eyePitch = child ? .31 * lookUp + .063 * child.fold : act ? .085 + .25 * act.elevation :
+  const eyeYaw = child ? -.61 * child.turn + .51 * child.glance : act ? .93 * act.focus : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
+  const eyePitch = child ? .31 * lookUp + .063 * child.fold - .19 * child.glance : act ? .085 + .25 * act.elevation :
     nod -
     p.gaze -
     freeLook * w.attention.down -
@@ -474,7 +475,7 @@ export function pose(w: Walker) {
           0.003 * tuck + .009 * nearShoulder +
           0.002 * breath +
           blocked * (s * p.asym * 0.022 + 0.004)) +
-      0.005 * holding + running * (jog?.rise ?? 0)
+      0.005 * holding + running * (jog?.rise ?? 0) + (s < 0 ? .13 : .05) * clapTurn
     const draw = jog ? mix(-.009 * armPhase, jog.draw, running) : -.009 * armPhase
     const protract = free * (0.008 * tuck + draw - .017 * nearShoulder) + (calling ? -0.018 : 0.012 * holding)
     const lever = (s * p.scale) / p.socket

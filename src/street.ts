@@ -121,7 +121,7 @@ export function street(scene: T.Scene) {
     box(0, 0.002, sign * 6.98, 6.88, 0.002, 0.13, '#ded4bf')
     for (let i = 0; i < 72; i++) {
       const z = i - 35.5
-      for (let k = 0; k < (Math.abs(z) < 9 ? 8 : 2); k++) {
+      for (let k = 0; k < (Math.abs(z) < 9 ? 8 : 4); k++) {
         const shade = ['#b5ac9e', '#b7afa4', '#c0b7aa'][Math.floor(rng() * 3)]
         box(sign * (4 + k), -0.065, z, 0.998, 0.129, 0.996, shade)
       }
@@ -144,9 +144,11 @@ export function street(scene: T.Scene) {
     for (const side of [-1, 1]) {
       const green = sign === 1 ? '#435149' : '#344342'
       bay(sign * 11.5, side * 4.5, along, 9, side === sign ? green : '#774037')
-      bay(sign * 8.5, side * 9, side === 1 ? pi : 0, 6, '#4c5867')
+      // Leave a continuous walking lane behind the trees, including
+      // shoulder room on a pass at the corner columns.
+      bay(sign * 9.5, side * 9, side === 1 ? pi : 0, 4, '#4c5867')
       for (const [j, color] of [green, '#79583b', '#423b3c'].entries()) {
-        bay(sign * 5.5, side * (13.5 + 9 * j), along, 9, color)
+        bay(sign * 7.5, side * (13.5 + 9 * j), along, 9, color)
       }
       const metal = '#28282a'
       const post = (x: number, z: number, y: number, h: number, r: number, b = r, c = metal) =>

@@ -167,12 +167,30 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   let weight = pocket
   let close = 0.24
   if (frame.child) {
-    const { reach, settle } = frame.child
+    const { reach, settle, raise, open, bounce, sway } = frame.child
     const wrist = local(.075 * side, -.26, .43).add(shoulder)
     wrist.lerp(local(.036 * side, .09, -.08).add(knee), settle)
-    solve(wrist, local(side * .69, -.94, -.75), reach)
     palm.multiply(turn(1, 0, 0, -1.46)).multiply(turn(0, 1, 0, -side * 1.36))
-    return { palm, weight: reach, close: .12 + .19 * settle }
+    if (raise) {
+      if (p.age === 4) {
+        const height = .065 + side * .047 * open + .65 * bounce
+        wrist.lerp(local(side * (.024 + open * .14), height, .325 - .04 * open).add(chest), raise)
+        palm.slerp(facing.clone().multiply(turn(1, 0, 0, -2.28)), raise)
+      } else {
+        // Offer the left palm slightly off centre. The right hand travels
+        // farther and traces a rising arc. Both share a tilted contact plane.
+        const tilt = -.23 + .11 * sway
+        const plane = facing.clone().multiply(turn(0, 0, 1, tilt))
+        const offset = new V(side * (.021 + (right ? .166 : .115) * open),
+          (right ? .032 : -.013) * open, -(right ? .052 : .021) * open)
+        const goal = local(.039 + .029 * sway, .04 + .62 * bounce, .322 + .017 * sway)
+        wrist.lerp(goal.add(chest).add(offset.multiplyScalar(k).applyQuaternion(plane)), raise)
+        plane.multiply(turn(1, 0, 0, -2.28 + .08 * sway + (right ? -.16 : .07) * open))
+        palm.slerp(plane, raise)
+      }
+    }
+    solve(wrist, local(side * .69, -.94, -.75), reach)
+    return { palm, weight: reach, close: .12 + .19 * settle - .27 * raise }
   }
   if (frame.juggling) {
     const hand = frame.juggling

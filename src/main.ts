@@ -73,7 +73,7 @@ async function start() {
   renderer.localClippingEnabled = true
   const { propClip, daylight } = street(scene)
   const realism = new RealismRenderer(renderer)
-  const camera = new T.PerspectiveCamera(32, 1, 0.04, 60)
+  const camera = new T.PerspectiveCamera(32, 1, 0.04, 144)
   const atlas = await portraits()
   const contact = contactMap()
   let seed = 1,
@@ -301,6 +301,12 @@ async function start() {
         angle = -0.24
         pitch = 0.09
       }
+      // Both sidewalk flows keep the shop windows on their right.
+      // Shoot from the street so the corner wall never cuts across them.
+      if (walkers[id].axis === 'z') {
+        if (name === 'Follow') angle = .83
+        if (name === 'Side view') angle = pi / 2
+      }
       if (walkers[id].p.juggler) {
         pitch = .04
         if (name === 'Follow') {
@@ -372,13 +378,13 @@ async function start() {
     goal.y = w ? height * (innerHeight < 550 ? 0.314 : 0.411) * (w.station?.seated ? 0.68 : 1) : 0.7
     const show = w?.p.juggler && (mode === 'Follow' || mode === 'Side view')
     if (w?.p.juggler) goal.y = height * .61
+    // Leave room on the left for the approach, then ease in as they sit.
+    const approach = show ? smooth(6.9, .3, w.time) : 0
     if (show) {
       goal.y = 1.035
-      // Frame the whole seated group on narrow screens, including
-      // the space Mia moves back into when she lowers her hips.
       const portrait = smooth(1, .6, camera.aspect)
-      goal.x += .98 + .35 * portrait
-      goal.z += .13 + .17 * portrait
+      goal.x += 1.06 + .32 * approach + .15 * portrait * approach
+      goal.z += .13 + .1 * portrait
     }
     if (w?.p.age) {
       const head = actors[follow].head
@@ -410,8 +416,8 @@ async function start() {
     look.lerp(goal, factor + close * (1 - factor))
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
-    const fit = Math.max(1, (phone ? 0.57 : show ? .84 : pair ? .71 : 0) / camera.aspect)
-    const d = distance * (show ? 1.085 : 1) * fit * (height / 1.75) * (innerHeight < 550 ? 1.18 : 1)
+    const fit = Math.max(1, (phone ? 0.57 : show ? .85 + .06 * approach : pair ? .71 : 0) / camera.aspect)
+    const d = distance * (show ? .97 + .14 * approach : 1) * fit * (height / 1.75) * (innerHeight < 550 ? 1.18 : 1)
     const r = d * Math.cos(pitch)
     const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
     dest.add(look)
@@ -439,7 +445,11 @@ async function start() {
           // the performer when another pedestrian passes the camera.
           const width = show && close < .5 ? .35 + 1.38 * clamp(depth / targetDepth)
             : interaction && close < 0.5 ? 0.78 : 0.35
-          opacity = clamp((lateral - width) / 0.32)
+          // The children sit within an adult's fade radius. Keep both in
+          // view unless one actually obscures the other during an orbit.
+          opacity = w.p.age && walkers[i].p.age
+            ? smooth(.14, .32, lateral)
+            : clamp((lateral - width) / .32)
         }
       }
       const depth = actors[i].head.dot(line) - origin
@@ -692,7 +702,7 @@ async function start() {
   }
   function zoom(f: number) {
     const min = follow < 0 ? 3.5 : mode === 'Phone view' ? 0.28 : 0.61
-    distance = clamp(distance * f, min, mode === 'Overhead' ? 51 : 16)
+    distance = clamp(distance * f, min, mode === 'Overhead' ? 72 : 32)
     dirty = true
   }
   canvas.onwheel = (e) => {

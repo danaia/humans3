@@ -76,6 +76,14 @@ const accessories = [
   ['#ecdcc2', '#281811'],
   ['#fff1e3', '#311d17'],
   ['#df4934', '#522d18'],
+  ['#faf2e5', '#512a1d'],
+  ['#342a21', '#231719'],
+  ['#2a2324', '#492f20'],
+  ['#443527', '#231716'],
+  ['#e5e7d7', '#815331'],
+  ['#d7d5ce', '#2a1c1c'],
+  ['#34221a', '#201b15'],
+  ['#fce8d8', '#6b371e'],
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -199,8 +207,8 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     forearm,
     trunk,
     foot,
-    cadence: rollator ? 70 : runner ? 158 : clamp(cadence * pace, 80, 144),
-    step: rollator ? .32 : runner ? .8 : legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
+    cadence: age === 9 ? 128 : age === 4 ? 149 : rollator ? 70 : runner ? 158 : clamp(cadence * pace, 80, 144),
+    step: age === 9 ? .34 : age === 4 ? .249 : rollator ? .32 : runner ? .8 : legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
     width: rollator ? .168 : runner ? .105 : width + 0.041 * mass + 0.015,
     shift: shift * (1 + 0.14 * mass - 0.11 * athletic),
     twist: twist * (1 + 0.32 * (agility - 0.5)),

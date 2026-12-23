@@ -8,6 +8,7 @@ const otherCuts = [
   'sweep', 'lob', 'curls', 'crop', 'long', 'quiff', 'chignon', 'sweep', 'crop',
   'bob', 'waves', 'curls', 'lob', 'waves', 'fade', 'bun', 'crop',
   'curls', 'sweep', 'quiff', 'waves', 'fade', 'sweep', 'curls', 'ponytail', 'sweep',
+  'chignon', 'fade', 'sweep', 'long', 'lob', 'crop', 'quiff', 'curls',
 ] as const
 export const cuts = {
   crop: 'Crop', fade: 'Tapered coils', curls: 'Curls', sweep: 'Side sweep', quiff: 'Quiff',

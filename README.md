@@ -1,6 +1,6 @@
 # Stride
 
-Twenty-six walkers, a jogger and an older man using a walking frame share a city block with a street juggler, two children watching him and three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Thirty-four walkers, a jogger and an older man using a walking frame share a city block with a street juggler, two children watching him and three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -34,9 +34,9 @@ The pipeline uses linear half-float color and depth, half-resolution occlusion w
 
 ## Follow a walk
 
-- Click a person to follow them. The left and right arrows cycle through all 34 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–34. Esc returns to the street.
+- Click a person to follow them. The left and right arrows cycle through all 42 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–42. Esc returns to the street.
 - Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. His label names the current trick. Try **Front view** for the patterns or **Side view** to watch his wrists cushion the catches. Press **R** to replay the show with a new crowd and routine.
-- From the juggler view press **→** once to follow Mia, age nine, and again for Leo, age four. The children start sitting down four seconds into the simulation.
+- From the juggler view press **→** once to follow Mia, age nine, and again for Leo, age four. Mia walks up first. Leo follows her and sits beside her.
 - Press **W** or choose **Walking frame** in the camera menu to follow Arthur, person **31**. Side view shows his uneven steps and how he leans on the grips. Press **R** to vary his rhythm with the next crowd.
 - Press **J** or choose **Jogger** in the camera menu to follow Kai, person **30** in teal. Try **Side view** for foot contact or **Front view** to see how he moves his shoulders through a gap. Press **R** for another crowd and different arm and route variations.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
@@ -145,7 +145,9 @@ Press **Space** to pause and **.** to step through a catch. `tests/juggle.mjs` c
 
 ### Mia and Leo
 
-The children stand in front of Nico until four seconds have elapsed on the simulation clock. Both then bend their knees and reach forward for balance. Leo settles on the pavement first and Mia follows. Their shoes stay planted and their hands come to rest on their knees. They share Nico’s view of the ball positions, with their head and eye angles adjusted to their own height and distance. `tests/audience.mjs` checks the timing, foot contact, gaze, arm and leg lengths and the distance between the trousers and the pavement.
+Mia walks toward Nico and starts to sit four seconds into the simulation. Leo follows with shorter, quicker steps and sits beside her just after six seconds. Each child plants both shoes and reaches forward for balance before resting their hands on their knees. Their heads and eyes follow the balls from their own height and distance.
+
+Every second trick, Mia smiles and claps. She offers her left palm and swings her right hand up to meet it. Her shoulders follow the stroke as the rhythm quickens and relaxes. Leo looks over at her, grins and copies her with two quick bursts and a little bounce. Press **R** to start a fresh crowd and replay their arrival. `tests/audience.mjs` checks the approaches, foot contact, sitting order, gaze, palm contacts, smiles, limb lengths and the distance between the trousers and the pavement.
 
 ## Faces and hair
 
@@ -198,7 +200,7 @@ The noise seeds select specific takes. Different inference platforms can produce
 
 The [overhead crossing](https://www.youtube.com/watch?v=26F_EcacVPU) informed spacing using its preview frames. Frame sequences from [a closer crossing](https://www.pexels.com/video/19329367/), [a sidewalk](https://www.pexels.com/video/15202165/) and [pedestrians at a station](https://www.pexels.com/video/19751858/) informed toe-off, carrying posture and street timing. The style names describe the selected takes and hand-tuned parameters. No motion measurements were extracted from those videos.
 
-Sixteen walkers head east or west through the main crosswalk. Six walk perpendicular to them along the sidewalks. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share one outer crosswalk. The callers use the other, walking in opposite directions.
+Sixteen walkers head east or west through the main crosswalk. Fourteen walk along the sidewalks, passing behind the trees from one end of the block to the other. Walkers 35–42 start beyond the two shop corners. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share one outer crosswalk. The callers use the other, walking in opposite directions.
 
 The walkers keep their original directions. They fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares sixteen base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
 
