@@ -36,6 +36,8 @@ import { cuts, type Cut } from './hairStyles'
 import { portraits } from './portrait'
 import { contactMap, street } from './street'
 import { actor } from './actor'
+import { pathOverlay } from './pathOverlay'
+import { forecastTraffic } from './traffic'
 import { budgets, RealismRenderer } from './realism'
 import { realismControls } from './realismControls'
 import { crowdBounds, focalPixels, PlaybackResolution } from './lod'
@@ -58,6 +60,7 @@ el('speed').append(icon(ChevronDown))
 el('camera').prepend(icon(Camera))
 el('camera').append(icon(ChevronUp))
 el('regenerate').prepend(icon(Shuffle))
+el('paths').prepend(icon(Route))
 el('exit').append(icon(X))
 el('hair').prepend(icon(Scissors))
 el('closeHair').append(icon(X))
@@ -127,12 +130,14 @@ async function start() {
   }
   window.addEventListener('resize', resize)
   resize()
+  let paths: ReturnType<typeof pathOverlay> | undefined
   function regenerate() {
     actors.forEach((a) => {
       scene.remove(a.group)
       a.dispose()
     })
     walkers = population(seed++)
+    forecastTraffic(walkers, 0)
     for (const w of walkers) w.automatic = automatic
     encounterAt = 8
     actors = walkers.map((w) => actor(w, atlas, contact))
@@ -232,7 +237,7 @@ async function start() {
   function displayPerson() {
     syncHair()
     el('tracking').hidden = follow === -1
-    hint.hidden = follow !== -1
+    hint.hidden = follow !== -1 || !!paths?.group.visible
     if (follow >= 0) {
       const walker = walkers[follow]
       const p = walker.target
@@ -506,6 +511,19 @@ async function start() {
     el('play').title = value ? 'Pause (Space)' : 'Play (Space)'
     el('play').setAttribute('aria-label', value ? 'Pause' : 'Play')
   }
+  function togglePaths() {
+    if (!paths) {
+      paths = pathOverlay(walkers.length)
+      scene.add(paths.group)
+    }
+    const enabled = !paths.group.visible
+    paths.group.visible = enabled
+    el('paths').setAttribute('aria-pressed', String(enabled))
+    el('pathKey').hidden = !enabled
+    hint.hidden = follow !== -1 || enabled
+    realism.reset()
+    dirty = true
+  }
   function toggleBones() {
     skeleton = !skeleton
     realism.reset()
@@ -680,6 +698,7 @@ async function start() {
   el('play').onclick = () => togglePlay()
   el('regenerate').onclick = regenerate
   el('bones').onclick = toggleBones
+  el('paths').onclick = togglePaths
   el('help').onclick = () => dialog.showModal()
   el('close').onclick = () => dialog.close()
   dialog.onclick = (e) => {
@@ -719,6 +738,7 @@ async function start() {
     else if (key === 'h' && !el('hair').hidden) el('hair').click()
     else if (key === 'b') toggleRealism()
     else if (key === 's') toggleBones()
+    else if (key === 'p' && !e.repeat) togglePaths()
     else if (key === 'f') el('expand').click()
     else if (key === '?') dialog.showModal()
     else if (key === 'arrowright' || key === 'arrowleft') changePerson(key === 'arrowright' ? 1 : -1)
@@ -825,6 +845,7 @@ async function start() {
     updateActivity()
     actors[follow]?.update(skeleton)
     positionCamera(dt)
+    if (paths?.group.visible) paths.update(walkers, camera)
     // Wide shots refresh the directional shadow at about 30 Hz. Shoe
     // contact shadows and visible animation still update on every frame.
     const shadowEvery = realism.settings.quality === 'High' || (follow >= 0 && distance < 1.8) ? 0 : 31

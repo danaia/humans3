@@ -162,6 +162,40 @@ aside > button:hover {
     0 2px 14px #0009;
   filter: drop-shadow(0 0 3px #0004);
 }
+#pathKey {
+  display: flex;
+  align-items: center;
+  gap: 1.15em;
+  padding: .68em 1.1em;
+  border: var(--border);
+  border-radius: 2em;
+  background: var(--glass);
+  font-size: .86em;
+  font-weight: 590;
+  pointer-events: none;
+}
+#pathKey span {
+  display: flex;
+  align-items: center;
+  gap: .48em;
+}
+#pathKey span::before {
+  content: '';
+  width: 1.1em;
+  height: .24em;
+  border-radius: 1em;
+  background: #44faff;
+}
+#pathKey span:nth-child(2)::before { background: #ffad35; }
+#pathKey i { width: 1px; height: 1em; background: #ffffff59; }
+#pathKey span:nth-child(4)::before { width: .55em; height: .55em; background: currentColor; }
+#pathKey span:last-child::before {
+  width: .74em;
+  height: .74em;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  background: currentColor;
+  border-radius: 0;
+}
 #hint svg {
   width: 1.35em;
   height: 1.35em;
@@ -226,6 +260,7 @@ nav i {
 #speed {
   min-width: 6.75em;
 }
+#paths[aria-pressed='true'],
 #bones[aria-pressed='true'],
 .selected {
   color: var(--lime);
@@ -310,6 +345,10 @@ dd {
   font-weight: 550;
   text-shadow: 0 1px 8px black;
 }
+@media (max-width: 855px) {
+  nav button span, #camera svg:last-child { display: none; }
+  #speed span { display: inline; }
+}
 @media (max-width: 720px) {
   header {
     left: 16px;
@@ -341,13 +380,6 @@ dd {
   nav button {
     padding: 0 0.55em;
   }
-  nav button span,
-  #camera svg:last-child {
-    display: none;
-  }
-  #speed span {
-    display: inline;
-  }
   #speed {
     gap: 0.4em;
     min-width: 6.1em;
@@ -361,6 +393,12 @@ dd {
   #dock {
     bottom: max(18px, env(safe-area-inset-bottom));
   }
+}
+@media (max-width: 360px) {
+  nav { gap: .12em; padding-inline: .36em; }
+  nav button { padding-inline: .4em; }
+  nav i { margin: 0; }
+  #speed { min-width: 5.6em; }
 }
 @media (max-height: 500px) {
   #dock {
