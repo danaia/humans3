@@ -189,6 +189,12 @@ export class Walker {
   readonly axis: Axis
   lane: number
   private jogTarget: number
+  private crossingLane?: number
+  private diagonal?: { start: number; end: number; from: number; target: number; until: number }
+  private escape?: { target: number; pace: number; until: number }
+  private searchAgainAt = 0
+  private nextTurn = 0
+  private turnsConsidered = 0
   bank = 0
   // Count completed trips independently of time and stride phase.
   trips = 0
@@ -269,6 +275,7 @@ export class Walker {
     this.axis = axis
     this.jogTarget = this.lane = lane
     this.dir = dir
+    this.nextTurn = 1.6 + 2.4 * p.phase
     this.clearance = p.age ? .29 * p.scale : p.juggler ? .56 : p.rollator ? .37 : Math.max(
       0.301,
       0.312 + (p.shoulder - 0.18) * 0.72 + 0.014 * p.mass + (p.bag ? 0.014 : 0),
@@ -305,7 +312,7 @@ export class Walker {
     this.now = this.plan(d(0), off, 1, side, 0, this.prev)
     this.next = this.plan(d(1), off, 1, -side, 1, this.now)
     this.pace = this.momentum = this.next.move
-    this.nextEvent = callSide || p.runner || p.rollator ? Infinity : id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
+    this.nextEvent = callSide || p.kai || p.runner || p.rollator ? Infinity : id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
   }
   private stepTime(side: number, n: number) {
     const p = this.p
@@ -495,7 +502,10 @@ export class Walker {
     if (this.speed < 0.15) return 'Yielding'
     if (this.p.rollator) return 'Walking frame'
     if (this.p.runner) return this.speed < 1.3 ? 'Easing off' : 'Jogging'
+    if (this.escape && Math.abs(this.next.off - this.now.off) > .065) return 'Moving around crowd'
     if (this.passing) return 'Passing'
+    if (this.crossingLane !== undefined && Math.abs(this.now.d) < 5.5) return 'Crossing diagonally'
+    if (this.diagonal && Math.abs(this.next.off - this.now.off) > .075) return 'Walking diagonally'
     return 'Walking'
   }
   request(action: Action) {
@@ -528,7 +538,7 @@ export class Walker {
     return smooth(0.12, fadeLength, this.edgeDistance)
   }
   get canStop() {
-    if (this.p.rollator || this.p.runner || this.station || this.dialogue || this.opacity < 1) return false
+    if (this.p.rollator || this.p.runner || this.p.kai || this.station || this.dialogue || this.opacity < 1) return false
     // A stopped phone reader must leave both transverse paths open.
     if (this.axis === 'z' && Math.abs(this.next.pos.z + this.dir * 0.5 - pairLane) < 1.85) return false
     return this.next.d < ends[this.axis] - fadeLength - 0.75
@@ -569,8 +579,15 @@ export class Walker {
     const shift = this.companion ? 0 : this.lane - this.offset
     if (!this.companion) {
       for (const o of others) {
-        if (o === this || o.station || o.axis !== this.axis || o.dir !== this.dir) continue
-        if (Math.abs(o.offset - this.lane) <= 1.15) start = Math.min(start, o.center.pos[this.axis] * this.dir - 1.85)
+        if (o === this || o.station || o.axis !== this.axis) continue
+        const lateral = Math.abs(o.offset - this.lane)
+        const longitudinal = o.center.pos[this.axis] * this.dir
+        if (o.dir === this.dir && lateral <= 1.15) start = Math.min(start, longitudinal - 1.85)
+        // An oncoming walker can leave through this lane after a detour.
+        // Start behind the facade with room for them to clear the entrance.
+        if (o.dir !== this.dir && lateral < .89 && Math.abs(longitudinal - start) < 1.75) {
+          start = Math.min(start, -end - 1.1, longitudinal - 1.15)
+        }
       }
     }
     const translation = this.point(start - d, shift)
@@ -581,6 +598,10 @@ export class Walker {
       step.print.add(translation)
     }
     this.trips++
+    this.chooseCrossing(others)
+    this.diagonal = this.escape = undefined
+    this.searchAgainAt = this.time
+    this.nextTurn = this.time + 2.4 + 2.6 * this.p.phase
     this.considered = null
     this.blockedAt = this.burstAt = -Infinity
     this.forecast.reset()
@@ -776,7 +797,7 @@ export class Walker {
         const mid = step.print.clone().addScaledVector(forward(step.angle), 0.066 * other.p.foot)
         const fraction = clamp(mid.clone().sub(back).dot(swing) / (swing.lengthSq() + 1e-8))
         const closest = back.clone().addScaledVector(swing, fraction)
-        if (closest.distanceToSquared(mid) < (0.166 * (this.p.foot + other.p.foot)) ** 2 && fraction > 0.001)
+        if (closest.distanceToSquared(mid) < (0.17 * (this.p.foot + other.p.foot)) ** 2 && fraction > 0.001)
           return false
       }
       // A crouch projects the head and reaching hand forward. Leave
@@ -839,6 +860,126 @@ export class Walker {
     return score(-1) < score(1) ? -1 : 1
   }
 
+  private findOpening(nearby: Walker[], low: number, high: number, yielding: boolean) {
+    const { now, p, time } = this
+    const nearEdge = Math.abs(now.d) > ends[this.axis] - 2.1
+    if (this.action || this.peer || this.callSide || yielding || (nearEdge && this.settled < .88)) {
+      this.escape = undefined
+      return
+    }
+    if (this.escape && time < this.escape.until && (time < this.searchAgainAt || now.move > .32)) {
+      return this.escape
+    }
+    this.escape = undefined
+    if (time < this.searchAgainAt) return
+    const congestion = nearby.filter(o => {
+      const ahead = this.gap(o)
+      return ahead > -.4 && ahead < 2.8 && now.pos.distanceToSquared(o.now.pos) < 8
+    })
+    if (congestion.length < 2 || (this.obstruction < .28 && this.settled < .22)) return
+
+    // Evaluate the approach, the opening and the space beyond it at the
+    // same times as the other walkers' forecast. Test a slower entry as
+    // well so someone crossing the gap can go first.
+    this.searchAgainAt = time + .65 + .3 * p.phase
+    const speed = p.step * p.cadence / 60
+    const lateral = this.axis === 'x' ? 'z' : 'x'
+    const point = new V()
+    const side = this.lateralSign
+    let best = -.08
+    for (const offset of [.58, -.58, 1.04, -1.04, 1.52, -1.52].map(offset => offset * side)) {
+      const target = clamp(now.off + offset, low, high)
+      const displacement = target - now.off
+      if (Math.abs(displacement) < .34) continue
+      for (const pace of [.88, .62, .38]) {
+        let score = .5 * pace - .12 * Math.abs(displacement) + .025 * Math.sign(offset * side)
+        let viable = true
+        for (const seconds of [.45, .85, 1.25, 1.65, 2]) {
+          const approach = clamp((seconds - .1) / (1.05 + .68 * Math.abs(displacement)))
+          point[this.axis] = this.dir * (now.d + speed * pace * seconds)
+          point[lateral] = mix(now.off, target, approach)
+          for (const other of nearby) {
+            const gap = other.forecast.distanceTo(point, seconds) - this.clearance - other.clearance
+            // A closely packed start can still open up. Reject paths that
+            // enter somebody's space after the first weight transfer.
+            if (gap < (seconds < .5 ? -.1 : .005)) viable = false
+            score -= .36 * Math.max(0, .44 - gap)
+            if (seconds > .85 && other.axis === this.axis && other.dir === this.dir && other.escape) {
+              const shared = Math.abs(other.escape.target - target)
+              const ahead = Math.abs(other.next.d - now.d - speed * pace * seconds)
+              score -= .14 * smooth(.7, .2, shared) * smooth(1.65, .65, ahead)
+            }
+          }
+        }
+        if (!viable || score <= best) continue
+        best = score
+        this.escape = { target, pace, until: time + 2.4 + .4 * p.phase }
+      }
+    }
+    if (this.escape) this.diagonal = undefined
+    return this.escape
+  }
+
+  private chooseCrossing(others: Walker[]) {
+    this.crossingLane = undefined
+    if (this.axis !== 'x' || this.p.kai || this.p.rollator || this.p.runner || this.dialogue) return
+    // Only consider a diagonal on a fresh trip from an outer lane.
+    // Reserve the crossing for one diagonal at a time across both flows.
+    if (Math.abs(this.lane) < 1.8 || noise(this.trips, this.p.seed + 945) < .88) return
+    if (others.some(other => other.crossingLane !== undefined)) return
+    this.crossingLane = -.35 * Math.sign(this.lane)
+  }
+
+  private diagonalTarget(nearby: Walker[], low: number, high: number, yielding: boolean) {
+    const { p, now, time } = this
+    if (this.action || this.peer || this.callSide || Math.abs(now.d) > ends[this.axis] - fadeLength - 2.5) {
+      this.diagonal = undefined
+      return
+    }
+    // Immediate passes and crosswalk yields take priority over a route change.
+    if (this.passing || yielding) return
+    if (this.diagonal && time >= this.diagonal.until) this.diagonal = undefined
+    if (this.diagonal) return this.diagonal
+    if (time < this.nextTurn || now.move < .62 || Math.abs(now.steer) > .12 || (this.axis === 'x' && now.d > 3)) return
+
+    const attempt = this.turnsConsidered++
+    this.nextTurn = time + 2.25 + .8 * noise(attempt, p.seed + 812)
+    let density = 0
+    for (const other of nearby) {
+      if (other.station || this.gap(other) < -1.0) continue
+      density += smooth(2.85, 1.5, now.pos.distanceTo(other.now.pos))
+    }
+    const pressure = smooth(.8, 2.5, density)
+    const chance = mix(.012, .77, pressure)
+    if ((1 + noise(attempt, p.seed + 1684)) * .5 >= chance) return
+
+    const speed = p.step * p.cadence / 60
+    const preferred = Math.sign(noise(attempt, p.seed + 5201)) || 1
+    let best = -Infinity
+    for (const direction of [preferred, -preferred]) {
+      const target = clamp(now.off + direction * mix(1.18, 1.75, pressure), low, high)
+      const displacement = Math.abs(target - now.off)
+      if (displacement < (this.axis === 'x' ? .92 : .52)) continue
+      const run = displacement / .48
+      let clearance = Infinity
+      for (const fraction of [.25, .5, .75, 1]) {
+        const seconds = run * fraction / speed
+        const point = this.point(now.d + run * fraction, mix(now.off, target, fraction))
+        for (const other of nearby) {
+          const distance = other.forecast.distanceTo(point, seconds)
+          clearance = Math.min(clearance, distance - this.clearance - other.clearance)
+        }
+      }
+      if (clearance < .12) continue
+      const score = Math.min(1.3, clearance) + (direction === preferred ? .12 : 0)
+      if (score <= best) continue
+      best = score
+      this.diagonal = { start: now.d, end: now.d + run, from: now.off, target, until: time + run / speed + 2.9 }
+    }
+    if (this.diagonal) this.nextTurn = this.diagonal.until + 2.2 + 2 * p.phase
+    return this.diagonal
+  }
+
   private navigate(nearby: Walker[]) {
     const { p, now } = this
     if (p.rollator) {
@@ -871,10 +1012,13 @@ export class Walker {
     const main = this.axis === 'x' && !this.callSide
     // Ease inward before the shop columns start at nine metres.
     const margin = this.callSide ? .26 : .78 - .09 * smooth(6.5, 8.4, Math.abs(now.d))
-    const low = main ? Math.max(-3.08, this.lane - room) : this.lane - margin
-    const high = main ? Math.min(3.08, this.lane + room) : this.lane + margin
+    const crossing = this.crossingLane === undefined ? this.lane :
+      mix(this.lane, this.crossingLane, clamp((now.d + p.step + 5.5) / 11))
+    const low = main ? clamp(crossing - room, -3.08, 3.08) : this.lane - margin
+    const high = main ? Math.min(3.08, crossing + room) : this.lane + margin
     const speed = (p.step * p.cadence) / 60
-    let target = this.lane + 0.25 * drift(this.count * 0.17, p.seed + 15) + 0.26 * (p.phase - 0.5)
+    const driftAmount = this.crossingLane === undefined ? 1 : .28
+    let target = crossing + driftAmount * (0.25 * drift(this.count * 0.17, p.seed + 15) + 0.26 * (p.phase - 0.5))
     target += clamp(this.forecast.offset, -.32, .32)
     let pace = this.forecast.pace
     let yielding = false
@@ -987,7 +1131,29 @@ export class Walker {
       target = middle + side * (this.clearance + this.peer.clearance + 0.085) * 0.5 * turn
       pace = Math.min(pace, 1 - turn * (0.12 + 0.17 * p.patience))
     }
-    return { target: clamp(target, low, high), pace, low, high, yielding }
+    // A route change may cross the usual passing corridor on the broad
+    // crosswalk. Sidewalks retain their normal clearance from the curb.
+    const turnLow = main ? Math.min(low, Math.max(-3.08, this.lane - 1.75)) : low
+    const turnHigh = main ? Math.max(high, Math.min(3.08, this.lane + 1.75)) : high
+    // Give a viable escape route priority over following a slow queue.
+    // The committed-foot and swept-body checks still approve each step.
+    const canLeaveQueue = this.settled > .88 &&
+      !nearby.some(other => (other.p.rollator || other.companion) && Math.abs(this.gap(other)) < 2.6)
+    const opening = this.findOpening(nearby, turnLow, turnHigh, yielding && !canLeaveQueue)
+    if (opening) {
+      const aim = clamp(opening.target, turnLow, turnHigh)
+      return { target: aim, pace: opening.pace, low: turnLow, high: turnHigh, yielding: false, diagonal: true }
+    }
+    const diagonal = !p.kai && this.crossingLane === undefined
+      ? this.diagonalTarget(nearby, turnLow, turnHigh, yielding)
+      : undefined
+    if (diagonal) {
+      const progress = clamp((now.d + p.step * 1.45 - diagonal.start) / (diagonal.end - diagonal.start))
+      target = mix(diagonal.from, diagonal.target, progress)
+      return { target, pace, low: turnLow, high: turnHigh, yielding, diagonal: true }
+    }
+    // Come back smoothly if a yield interrupts the route outside the usual lane.
+    return { target: clamp(target, low, high), pace, low: Math.min(low, now.off), high: Math.max(high, now.off), yielding }
   }
 
   // Build over two footfalls, then take three to settle back to the
@@ -1001,7 +1167,7 @@ export class Walker {
   private passingPace(move: number, yielding: boolean) {
     const { p, passing } = this
     if (this.considered !== passing) this.considered = null
-    if (this.action || this.dialogue || this.peer) {
+    if (this.action || this.dialogue || this.peer || this.escape) {
       this.blockedAt = this.burstAt = -Infinity
       return 0
     }
@@ -1062,11 +1228,12 @@ export class Walker {
     const stride = p.rollator ? supportedStep(p, this.rhythmSeed, this.count, now.side).stride :
       p.step * (1 + 0.043 * drift(this.count * 0.38, p.seed + 4) + now.side * (p.asym * 0.2 + p.favor * 0.62))
     const passing = this.peer || this.passing
-    const shift = p.runner ? .305 : passing ? 0.16 + 0.05 * p.agility : 0.102 + 0.039 * p.agility
+    const turning = 'diagonal' in course && course.diagonal
+    const shift = p.runner ? .305 : turning ? .209 : passing ? 0.16 + 0.05 * p.agility : 0.102 + 0.039 * p.agility
     // Steer across several steps. A change of mind should first bring the
     // current side travel close to zero before setting off the other way.
     const last = now.off - this.prev.off
-    const intent = (target - now.off) * (passing ? 0.72 : 0.46)
+    const intent = (target - now.off) * (passing || turning ? 0.72 : 0.46)
     const steer = (change: number) => clamp(clamp(change, last - shift, last + shift), -shift, shift)
     const lateral = p.runner ? jogSteer(target - now.off, last, stride * move) :
       settling || course.yielding ? 0 : steer(intent + 0.25 * last)
@@ -1173,6 +1340,19 @@ export class Walker {
           this.next = proposed
           return
         }
+      }
+    }
+    // When both lanes are blocked for several contacts, step back
+    // with the free foot to let the first person through.
+    if (!stopping && !p.rollator && !p.runner && !this.peer && this.settled > .97 &&
+        this.count >= this.steppingOut && !now.move && !this.prev.move) {
+      const side = -now.side * this.lateralSign
+      const off = clamp(now.off + side * .15, low, high)
+      const back = this.plan(now.d - .13, off, .18, -now.side, this.count)
+      if (Math.abs(off - now.off) <= .16 && this.clear(back, nearby)) {
+        this.steppingOut = this.count + 4
+        this.next = back
+        return
       }
     }
     // If another walker closes the gap, keep the planted shoe fixed.
@@ -1362,7 +1542,7 @@ export function closePass(crowd: Walker[], follow: number) {
   for (const a of crowd)
     for (const b of crowd) {
       if (
-        a.p.rollator || b.p.rollator || a.p.runner || b.p.runner ||
+        a.p.rollator || b.p.rollator || a.p.runner || b.p.runner || a.p.kai || b.p.kai ||
         a.station ||
         b.station ||
         a.dialogue ||
@@ -1425,6 +1605,13 @@ export function walkAround(crowd: Walker[], follow: number) {
       const between = crowd.some(
         (n) => n !== a && n !== b && !n.companion && n.lane === a.lane && a.gap(n) > 0 && a.gap(n) < gap,
       )
+      // Choose an approach with room to pass when the staged pickup
+      // begins. A third walker may be approaching from the opposite side.
+      const opposing = crowd.some(n => {
+        if (n === a || n === b || n.station || n.axis !== a.axis || n.dir === a.dir) return false
+        const ahead = a.gap(n)
+        return ahead > 0 && ahead < gap + n.speed * eta && Math.abs(n.offset - a.offset) < 1.1
+      })
       const cost =
         Math.abs(eta - (2.95 + finish)) +
         Math.abs(a.offset - b.offset) * 0.65 +
@@ -1432,6 +1619,7 @@ export function walkAround(crowd: Walker[], follow: number) {
         Math.max(0, 1.02 - speed) * 2 +
         (a.avoiding ? 0.65 : 0) +
         (between ? 5 : 0) +
+        (opposing ? 3 : 0) +
         (a.id === follow ? -2 : 0)
       if (cost < best) {
         pair = [a, b]

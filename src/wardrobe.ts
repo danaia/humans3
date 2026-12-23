@@ -58,7 +58,7 @@ const roles: Look[] = [
   ['field', 'jeans', '#3f5456', '#292e36'],
   ['hoodie', 'cargo', '#9d6843', '#373937'],
   ['blouse', 'tailored', '#728277', '#493532'],
-  ['tee', 'joggers', '#138783', '#192837'],
+  ['hoodie', 'joggers', '#18181b', '#192837'], // Kai
   ['field', 'tailored', '#837354', '#383e49'],
   ['tee', 'jeans', '#275963', '#282b3c'],
   ['zip', 'jeans', '#dc7088', '#354e79'],

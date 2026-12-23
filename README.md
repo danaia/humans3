@@ -1,6 +1,6 @@
 # Stride
 
-Thirty-four walkers, a jogger and an older man using a walking frame share a city block with a street juggler, two children watching him and three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Thirty-five walkers and an older man using a walking frame share a city block with a street juggler, two children watching him and three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -38,7 +38,7 @@ The pipeline uses linear half-float color and depth, half-resolution occlusion w
 - Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. His label names the current trick. Try **Front view** for the patterns or **Side view** to watch his wrists cushion the catches. Press **R** to replay the show with a new crowd and routine.
 - From the juggler view press **→** once to follow Mia, age nine, and again for Leo, age four. Mia walks up first. Leo follows her and sits beside her.
 - Press **W** or choose **Walking frame** in the camera menu to follow Arthur, person **31**. Side view shows his uneven steps and how he leans on the grips. Press **R** to vary his rhythm with the next crowd.
-- Press **J** or choose **Jogger** in the camera menu to follow Kai, person **30** in teal. Try **Side view** for foot contact or **Front view** to see how he moves his shoulders through a gap. Press **R** for another crowd and different arm and route variations.
+- Press **J** or choose **Kai** in the camera menu to follow person **30**, who walks briskly in a black hoodie. Try **Side view** for foot contact or **Front view** to see how he moves his shoulders through a gap. Press **R** for another crowd and different arm and route variations.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
 - **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
 - Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
@@ -116,11 +116,13 @@ After a hold-up, some walkers briefly quicken their steps as space opens beside 
 
 Predictions guide future steps. Each footfall still checks body clearance through the entire step and checks shoes against committed footprints. A walker can still stop when there is no safe gap. A step already in progress keeps its planted foot.
 
-### Kai's jog
+### Kai’s brisk walk
 
-Kai chooses a diagonal route between corners of the main crossing. At each landing he compares routes and speeds over the next two seconds using the crowd's shared forecast. He checks the space between forecast samples so he can spot walkers crossing his path. He weaves around them on a continuous jogging rhythm, shortening his stride when he needs to give someone room.
+Kai wears a black hoodie and walks at a preferred 140 steps per minute with a 64 cm step. He follows his crosswalk lane and slows down or steps aside for other pedestrians. Press **J** to follow him.
 
-In open space he aims for 158 steps per minute and 80 cm per step. The leg solver holds the shoe at the heel and then the ball, bends the knee on landing and lets both feet leave the ground briefly. The torso leans into turns, and each arm follows the opposite leg. `tests/jog.mjs` checks planted feet, limb lengths, arm variation, flight time, the two-second forecast and crowd clearance.
+### Diagonal crossings
+
+The other walkers start on straight routes. On later trips, walkers in outside lanes have a 6% chance to aim toward the middle of the far curb. Only one walker at a time can take this route. They follow that line across the road, adjusting each footfall to make room for others. Look for **Crossing diagonally** in the follow view. The overhead camera shows both directions of travel.
 
 ### Arthur’s walk
 
@@ -206,7 +208,7 @@ The [overhead crossing](https://www.youtube.com/watch?v=26F_EcacVPU) informed sp
 
 Sixteen walkers head east or west through the main crosswalk. Fourteen walk along the sidewalks, passing behind the trees from one end of the block to the other. Walkers 35–42 start beyond the two shop corners. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share one outer crosswalk. The callers use the other, walking in opposite directions.
 
-The walkers keep their original directions. They fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares sixteen base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
+Some pedestrians take a diagonal route across the street when the approach is clear. Walkers also turn diagonally into open space when pedestrians bunch up. When a queue slows them down, they check several routes around it against nearby pedestrians’ predicted positions. They can slow to let someone clear a gap and keep to an opening across several steps. They continue toward the far end of their route and fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares sixteen base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
 
 ## Verification
 

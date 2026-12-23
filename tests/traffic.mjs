@@ -137,8 +137,50 @@ const block = population(1)
 const arrivals = block.filter(w => w.axis === 'z' && w.center.pos.z * w.dir < -9)
 for (const dir of [-1, 1]) assert(arrivals.some(w => w.dir === dir))
 const through = new Set()
+const turnStarts = new Map()
+const crossingsInProgress = new Map()
+const diagonalCrossings = new Set()
+assert(block.every(w => w.crossingLane === undefined), 'Start with straight routes')
+let plannedCrossings = 0
+let turns = 0, crowdedTurns = 0, diagonalWalks = 0, fullLaneChanges = 0
 for (let i = 0; i < 80 * 60; i++) {
-  for (const w of block) w.tick(1 / 60, block)
+  for (const w of block) {
+    const previous = w.diagonal
+    const trip = w.trips
+    w.tick(1 / 60, block)
+    if (trip !== w.trips && w.crossingLane !== undefined) {
+      plannedCrossings++
+      assert(block.every(other => other === w || other.crossingLane === undefined),
+        'Only one pedestrian should plan a diagonal crossing at a time')
+    }
+    if (previous !== w.diagonal) {
+      turnStarts.delete(w)
+      if (w.diagonal) {
+        assert(!w.action && !w.callSide && !w.companion && !w.p.runner && !w.p.rollator)
+        turns++
+        const neighbors = block.filter(o => o !== w && !o.station && w.gap(o) >= -1 &&
+          o.now.pos.distanceTo(w.now.pos) < 2.85)
+        if (neighbors.length >= 2) crowdedTurns++
+        turnStarts.set(w, { off: w.now.off, d: w.now.d })
+      }
+    }
+    if (!w.crossingLane || w.now.d < -5.5) crossingsInProgress.delete(w)
+    else if (!crossingsInProgress.has(w)) crossingsInProgress.set(w, { d: w.now.d, off: w.now.off })
+    const crossingStart = crossingsInProgress.get(w)
+    if (crossingStart && w.status === 'Crossing diagonally' && w.now.d - crossingStart.d > 7 &&
+      Math.abs(w.now.off - crossingStart.off) > 1.4) diagonalCrossings.add(w.id)
+    const start = turnStarts.get(w)
+    if (!start) continue
+    const displacement = Math.abs(w.now.off - start.off)
+    if (!start.counted && displacement > .4 && w.now.d - start.d > .6) {
+      diagonalWalks++
+      start.counted = true
+    }
+    if (w.axis === 'x' && displacement > 1.25 && w.now.d - start.d > 2) {
+      fullLaneChanges++
+      turnStarts.delete(w)
+    }
+  }
   for (const w of arrivals) {
     const { x, z } = w.center.pos
     if (Math.abs(z) < 33) assert.equal(w.opacity, 1)
@@ -150,3 +192,30 @@ for (let i = 0; i < 80 * 60; i++) {
   }
 }
 assert.equal(through.size, arrivals.length)
+assert(plannedCrossings <= 4, 'Diagonal crossings should be rare in the opening 80 seconds')
+assert(diagonalCrossings.size > 0, 'A diagonal route should continue across the street')
+assert(turns > 5 && crowdedTurns > turns / 2, 'Turns should be more common around groups')
+assert(diagonalWalks > turns / 2, 'Walkers should make forward and lateral progress during a turn')
+assert(fullLaneChanges >= 3, 'The crosswalk should show sustained diagonal routes across lanes')
+
+// This cast used to form a nearly stationary pack for 28 seconds.
+const congested = population(5)
+const waits = new Float64Array(congested.length)
+let longestJam = 0, closestInJam = Infinity, usedOpening = false
+for (let frame = 0; frame < 60 * 60; frame++) {
+  for (const w of congested) w.tick(1 / 60, congested)
+  for (const w of congested) {
+    const walking = !w.station && !w.action && w.opacity > .95
+    waits[w.id] = walking && w.speed < .18 ? waits[w.id] + 1 / 60 : 0
+    longestJam = Math.max(longestJam, waits[w.id])
+    usedOpening ||= w.status === 'Moving around crowd'
+    if (!walking || frame % 8) continue
+    const position = w.center.pos
+    for (const other of congested) {
+      if (other.id <= w.id || other.station || other.opacity <= .95) continue
+      closestInJam = Math.min(closestInJam, position.distanceTo(other.center.pos))
+    }
+  }
+}
+assert(usedOpening && longestJam < 6, 'Walkers should find a way out of the congested opening')
+assert(closestInJam > .65, 'Escaping a queue should preserve personal space')

@@ -108,9 +108,9 @@ function traits(seed: number) {
   return { build, mass, athletic, patience, attention, agility, favor, temperament }
 }
 
-export function identity(seed: number, face: number, style: number, outfit = face) {
+export function identity(seed: number, face: number, style: number, outfit = face, runner = false) {
   const rand = seededRandom(seed)
-  const runner = face === 12
+  const kai = face === 12
   const rollator = face === 13
   const age = face === 14 ? 9 : face === 15 ? 4 : null
   const character = age ? {
@@ -119,7 +119,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   } : rollator ? {
     build: 'Lean' as const, mass: -.24, athletic: 0, patience: .91, attention: .78,
     agility: .18, favor: .034, temperament: 'Easygoing',
-  } : runner ? {
+  } : kai ? {
     build: 'Athletic' as const, mass: -.18, athletic: 1, patience: .44, attention: .94,
     agility: .96, favor: 0, temperament: 'Focused',
   } : traits(seed)
@@ -132,7 +132,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     (v, i) => mix(v, other[i], blend) * vary(0.94, 1.06),
   )
   const feminine = [0, 3, 4, 7, 8, 11, 14].includes(face)
-  const height = age === 9 ? 1.34 : age === 4 ? 1.015 : rollator ? 1.72 : runner ? 1.8 : feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
+  const height = age === 9 ? 1.34 : age === 4 ? 1.015 : rollator ? 1.72 : kai ? 1.8 : feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
   const scale = height / 1.75
   const legs = height * (age === 4 ? .423 : age === 9 ? .456 : vary(0.476, 0.499))
   const thigh = legs * vary(0.502, 0.524)
@@ -169,6 +169,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   return {
     ...character,
     runner,
+    kai,
     rollator,
     juggler: outfit === 31,
     age,
@@ -207,8 +208,8 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     forearm,
     trunk,
     foot,
-    cadence: age === 9 ? 128 : age === 4 ? 149 : rollator ? 70 : runner ? 158 : clamp(cadence * pace, 80, 144),
-    step: age === 9 ? .34 : age === 4 ? .249 : rollator ? .32 : runner ? .8 : legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
+    cadence: age === 9 ? 128 : age === 4 ? 149 : rollator ? 70 : runner ? 158 : kai ? 140 : clamp(cadence * pace, 80, 144),
+    step: age === 9 ? .34 : age === 4 ? .249 : rollator ? .32 : runner ? .8 : kai ? .64 : legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
     width: rollator ? .168 : runner ? .105 : width + 0.041 * mass + 0.015,
     shift: shift * (1 + 0.14 * mass - 0.11 * athletic),
     twist: twist * (1 + 0.32 * (agility - 0.5)),

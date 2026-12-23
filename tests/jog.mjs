@@ -1,17 +1,35 @@
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { population } from '../src/crowd.ts'
+import { population, Walker } from '../src/crowd.ts'
+import { identity } from '../src/identity.ts'
 import { jogCourse } from '../src/jog.ts'
 import { horizon, interval } from '../src/traffic.ts'
 import { pose, ball, heel, toe, sole } from '../src/walk.ts'
 
 const dt = 1 / 120
 const range = values => Math.max(...values) - Math.min(...values)
-const kai = crowd => crowd.find(w => w.p.runner)
+function withRunner() {
+  const crowd = population(1)
+  const kai = crowd.find(w => w.p.kai)
+  assert(!kai.p.runner && kai.p.cadence >= 125 && kai.p.style === 4)
+  const runner = identity(169139, kai.p.face, kai.p.style, kai.p.outfit, true)
+  runner.seed = kai.p.seed
+  crowd[kai.id] = new Walker(runner, kai.id, 0, 0, ['x', 1, -5.55, -1.87])
+  return crowd
+}
+
+const brisk = population(1).find(w => w.p.kai)
+for (let i = 0; i < 20 / dt; i++) {
+  brisk.tick(dt, [])
+  assert.equal(brisk.diagonal, undefined)
+  assert.equal(brisk.crossingLane, undefined)
+  assert(Math.abs(brisk.next.off - brisk.lane) < .35, 'Kai should stay in his lane on an open route')
+  assert(pose(brisk).limbs.some(limb => limb.foot.planted), 'Kai should keep a foot on the ground')
+}
 
 // Compare the same arm at the same point in many steps, away from
 // other pedestrians. Randomness should change the gesture, not the feet.
-const solo = kai(population(1))
+const solo = withRunner().find(w => w.p.runner)
 const p = solo.p
 const heights = [[], []], curls = [[], []]
 let slip = 0, flight = 0, minY = Infinity, peakHand = 0, peakKnee = 0
@@ -53,7 +71,7 @@ assert(peakHand < 5 && peakKnee < 6.5, 'Discontinuous limb motion')
 assert(heights.every(a => range(a) > .05) && curls.every(a => range(a) > .18))
 assert.deepEqual(pose(solo).limbs, last.limbs, 'Repainting a paused frame must not change the arms')
 
-const crowd = population(1), runner = kai(crowd)
+const crowd = withRunner(), runner = crowd.find(w => w.p.runner)
 const crossing = crowd[0]
 const open = jogCourse(runner, [], runner.lane)
 for (const [i, point] of crossing.forecast.path.entries()) {
@@ -65,11 +83,16 @@ assert(approaching.pace < open.pace, 'Anticipate the crossing near the end of th
 
 const crossings = new Set()
 let bank = 0, tuck = 0, margin = Infinity, slow = 0, maxWait = 0
-const start = runner.offset
-let firstExit = 0
+// The opening traffic can divert the runner. Measure the longest
+// continuous crossing, excluding lateral shifts during an invisible reset.
+let trip = runner.trips, start = runner.offset, widest = 0
 for (let i = 0; i < 34 / dt; i++) {
   for (const w of crowd) w.tick(dt, crowd)
-  if (!runner.trips) firstExit = runner.offset
+  if (runner.trips !== trip) {
+    trip = runner.trips
+    start = runner.offset
+  }
+  widest = Math.max(widest, Math.abs(runner.offset - start))
   crossings.add(runner.lane)
   bank = Math.max(bank, Math.abs(runner.bank))
   tuck = Math.max(tuck, ...runner.armTuck)
@@ -79,7 +102,7 @@ for (let i = 0; i < 34 / dt; i++) {
   for (const o of crowd) if (o !== runner)
     margin = Math.min(margin, pos.distanceTo(o.center.pos) - runner.clearance - o.clearance)
 }
-assert(firstExit - start > 3 && crossings.size >= 3, 'Missing diagonal routes')
+assert(widest > 3 && crossings.size >= 3, 'Missing diagonal routes')
 assert(margin > 0 && maxWait < 1.5 && bank > .06 && tuck > .18)
 assert(!runner.action && !runner.peer && !runner.pocket && !runner.leftPocket)
 console.log({ flight, slip, minY, peakHand, peakKnee, armRange: heights.map(range), margin, maxWait })

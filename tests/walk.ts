@@ -25,7 +25,8 @@ for (let seed = 1; seed <= 13; seed++) {
   const poses = crowd.map(pose)
   const velocities = crowd.map(() => [new V(), new V()])
   count += crowd.length
-  for (let n = 0; n < dt ** -1 * (seed === 1 ? 90 : 21); n++) {
+  // Leave time for a full crossing when the route includes a diagonal.
+  for (let n = 0; n < dt ** -1 * (seed === 1 ? 90 : 25); n++) {
     for (const w of crowd) {
       const anchor = w.now.pos
       const before = anchor.clone()

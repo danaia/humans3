@@ -110,7 +110,7 @@ const friendly = street[1],
   yielding = street[2]
 const alone = population(1)[1]
 let previous = street.map(pose)
-let peakRise = 0, ledTurn = false, heldUp = false
+let peakRise = 0, ledTurn = false, recovered = false
 const pavement = new Set(), surroundings = new Set()
 for (let n = 1; n <= 960; n++) {
   for (const w of street) w.tick(dt, street)
@@ -151,7 +151,9 @@ for (let n = 1; n <= 960; n++) {
     assert.equal(yielding.status, 'Walking')
     assert.ok(frame.face.knit > .5 && frame.face.press > .5 && frame.face.smile < .03)
   }
-  if (n === 420) assert.ok(yielding.speed > 1 && frame.face.press < 0.1 && frame.face.knit < 0.15)
+  if (n >= 420 && n <= 600 && yielding.speed > 1 && frame.face.press < .1 && frame.face.knit < .15) {
+    recovered = true
+  }
   if (n >= 136 && n <= 420) {
     const speed = (frame.pelvis.y - previous[yielding.id].pelvis.y) / dt
     peakRise = Math.max(peakRise, speed)
@@ -161,11 +163,17 @@ for (let n = 1; n <= 960; n++) {
     const { face } = frames[w.id]
     if (w.attention.turn > .1 && w.gaze > w.attention.headYaw && w.attention.headYaw > .07 && face.lift > .01)
       ledTurn = true
-    if (w.status === 'Yielding' && face.knit > .7 && face.press > .72 && face.smile < .03) heldUp = true
   }
   previous = frames
 }
-assert.ok(ledTurn && heldUp, 'Missing gaze lead or response to a forced stop')
+assert.ok(ledTurn && recovered, 'Missing gaze lead or recovery after yielding')
+
+// Test a full stop explicitly. An autonomous walker may now find a gap
+// before the opening crowd holds them still long enough for this expression.
+const held = new Attention(yielding.p)
+for (let n = 0; n < 180; n++) held.tick(dt, 1)
+const stoppedFace = held.face(1.5, 0, 0, 0)
+assert.ok(stoppedFace.knit > .7 && stoppedFace.press > .72 && stoppedFace.smile < .03)
 assert.ok([...pavement].some(id => !surroundings.has(id)) &&
   [...surroundings].some(id => !pavement.has(id)), 'Walkers should have distinct casual gaze habits')
 assert.ok(peakRise < 0.6, 'Sprang up on a recovery step')

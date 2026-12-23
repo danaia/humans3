@@ -237,7 +237,7 @@ async function start() {
       const walker = walkers[follow]
       const p = walker.target
       const reader = walker.reader
-      const role = p.age === 9 ? 'Mia, 9' : p.age === 4 ? 'Leo, 4' : p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.runner ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
+      const role = p.age === 9 ? 'Mia, 9' : p.age === 4 ? 'Leo, 4' : p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.kai ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
       if (role) showGait(false)
       const label = el('walker') as HTMLButtonElement
       label.disabled = !!role
@@ -303,7 +303,7 @@ async function start() {
         angle = 1.05
         pitch = .135
       }
-      if (walkers[id].p.runner && name === 'Follow') {
+      if (walkers[id].p.kai && name === 'Follow') {
         angle = -.95
         pitch = .11
       }
@@ -562,15 +562,15 @@ async function start() {
   menu(
     'camera',
     'views',
-    ['Street view', 'Overhead', 'Jogger', 'Walking frame', 'Juggler', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
+    ['Street view', 'Overhead', 'Kai', 'Walking frame', 'Juggler', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
     () => mode,
     (name) => {
       if (name === 'Juggler') {
         view('Follow', walkers.findIndex(w => w.p.juggler))
       } else if (name === 'Walking frame') {
         view('Follow', walkers.findIndex(w => w.p.rollator))
-      } else if (name === 'Jogger') {
-        view('Follow', walkers.findIndex(w => w.p.runner))
+      } else if (name === 'Kai') {
+        view('Follow', walkers.findIndex(w => w.p.kai))
       } else if (name === 'Phone view') {
         view(name, walkers[follow]?.reader ? follow : walkers.findIndex((w) => w.reader))
       } else if (name === 'Sidewalk') {
@@ -724,7 +724,7 @@ async function start() {
     else if (key === 'arrowright' || key === 'arrowleft') changePerson(key === 'arrowright' ? 1 : -1)
     else if (key === 'g') view('Follow', walkers.findIndex(w => w.p.juggler))
     else if (key === 'w') view('Follow', walkers.findIndex(w => w.p.rollator))
-    else if (key === 'j') view('Follow', walkers.findIndex(w => w.p.runner))
+    else if (key === 'j') view('Follow', walkers.findIndex(w => w.p.kai))
     else if (key === '0') view('Portrait', walkers.findIndex(w => w.p.face === 8))
     else if (/^[1-9]$/.test(key)) select(+key - 1)
   })
