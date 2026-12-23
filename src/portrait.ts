@@ -6,7 +6,7 @@ import type { Pose } from './walk'
 
 const phi = (1 + Math.sqrt(5)) / 2
 
-// In the same order as the fitted heads and the two texture sheets.
+// In the same order as the fitted heads and the texture sheets.
 const features: [iris: string, beard: number, hood: number][] = [
   ['#663717', 0, .095],
   ['#562b18', .86, .122],
@@ -20,6 +20,7 @@ const features: [iris: string, beard: number, hood: number][] = [
   ['#567993', .75, .18],
   ['#382215', .53, .128],
   ['#778652', 0, .09],
+  ['#392012', .095, .09],
 ]
 
 // The five fields follow tools/bake_heads.mjs. All identities share these
@@ -72,6 +73,7 @@ export function unpack(buffer: ArrayBuffer) {
     return { shape, scalp, jaw, breadth, top }
   })
   const guides = Array.from({ length: 5 }, () => read(roots * steps * 3))
+  offset += offset % 4
   const sizes = new Uint32Array(buffer, offset, 3)
   offset += sizes.byteLength
   const levels = indexLevels([
@@ -94,7 +96,7 @@ export function unpack(buffer: ArrayBuffer) {
 export type Models = ReturnType<typeof unpack>
 
 // Keep each sheet at its native resolution. Each material samples just one.
-async function sheet(src: string, columns: number) {
+async function sheet(src: string, columns: number, rows = 2) {
   const image = new Image()
   image.src = src
   await image.decode()
@@ -104,17 +106,16 @@ async function sheet(src: string, columns: number) {
   const ctx = canvas.getContext('2d')!
   ctx.drawImage(image, 0, 0)
   const rgb = ctx.getImageData(0, 0, w, h).data
-  const tones = Array.from({ length: columns * 2 }, (_, i) => {
+  // The single headshot includes the whole head with a grey backdrop.
+  // Sample the cheeks and forehead well inside its silhouette.
+  const samples = rows === 1
+    ? [[.35, .55], [.65, .55], [.5, .32], [.34, .61], [.66, .61]]
+    : [[.18, .52], [.82, .52], [.23, .63], [.72, .6], [.5, .055]]
+  const tones = Array.from({ length: columns * rows }, (_, i) => {
     const c = new T.Color(0)
-    for (const [x, y] of [
-      [0.18, 0.52],
-      [0.82, 0.52],
-      [0.23, 0.63],
-      [0.72, 0.6],
-      [0.5, 0.055],
-    ]) {
+    for (const [x, y] of samples) {
       const col = Math.floor((((i % columns) + x) * w) / columns)
-      const row = Math.floor(((Math.floor(i / columns) + y) * h) / 2)
+      const row = Math.floor(((Math.floor(i / columns) + y) * h) / rows)
       const j = 4 * (col + w * row)
       c.add(new T.Color(rgb[j] / 255, rgb[j + 1] / 255, rgb[j + 2] / 255).convertSRGBToLinear())
     }
@@ -124,16 +125,16 @@ async function sheet(src: string, columns: number) {
   map.flipY = false
   map.colorSpace = T.SRGBColorSpace
   map.needsUpdate = true
-  return { map, tones, columns }
+  return { map, tones, columns, rows }
 }
 
 export async function portraits() {
-  const [response, original, additions] = await Promise.all([
-    fetch('/heads.bin'), sheet('/faces.jpg', 4), sheet('/faces2.jpg', 2),
+  const [response, ...sheets] = await Promise.all([
+    fetch('/heads.bin'), sheet('/faces.jpg', 4), sheet('/faces2.jpg', 2), sheet('/kai.jpg', 1, 1),
   ])
   if (!response.ok) throw Error('Unable to load the portrait model')
   const data = unpack(await response.arrayBuffer())
-  return { data, sheets: [original, additions], tones: [...original.tones, ...additions.tones] }
+  return { data, sheets, tones: sheets.flatMap(s => s.tones) }
 }
 export type Atlas = Awaited<ReturnType<typeof portraits>>
 
@@ -204,6 +205,7 @@ vec3 eyes(vec2 xy){
 // Work in neutral head coordinates so the patch follows facial expressions.
 vec3 skinDetail(vec2 coord, float stubble, float level) {
  vec2 cheek = vec2(.072,.442) + coord * vec2(.18,.18);
+ if(tile.z==1.)cheek=vec2(.305,.513)+coord*vec2(.105,.094);
  vec2 jaw = vec2(.08,.75) + coord * vec2(.182,.21);
  vec2 uv = tile.xy + tile.zw * mix(cheek, jaw, stubble);
  vec3 fine = textureLod(map,uv,level).rgb;
@@ -270,9 +272,12 @@ vec3 complexion(){
 `
 export function portrait(p: Person, atlas: Atlas) {
   const { data, sheets, tones } = atlas
-  const firstCount = sheets[0].columns * 2
-  const { map, columns } = sheets[p.face < firstCount ? 0 : 1]
-  const cell = p.face % firstCount
+  let cell = p.face, index = 0
+  while (cell >= sheets[index].columns * sheets[index].rows) {
+    cell -= sheets[index].columns * sheets[index].rows
+    index++
+  }
+  const { map, columns, rows } = sheets[index]
   const col = cell % columns, row = Math.floor(cell / columns)
   const { vertices, skinCount, triangles, template } = data
   const { shape } = data.faces[p.face]
@@ -320,7 +325,10 @@ export function portrait(p: Person, atlas: Atlas) {
     // The atlas contains eyes. Fade its whites and pupils out at the lid
     // margins so only the separate 3D eyes can look around and blink.
     const lid = Math.hypot((u - 3.17) / 1.46, (y - 3.47) / 0.54)
-    const atlasWeight = fade * smooth(0.8, 1.21, lid) * 0.9
+    // Fade the full portrait before the photographed hairline. The
+    // cropped sheets already have skin extending to the tile boundary.
+    const skin = rows === 1 ? smooth(8.3, 5.7, y + .105 * u * u) * smooth(-7.8, -5.6, y) : 1
+    const atlasWeight = fade * smooth(0.8, 1.21, lid) * 0.9 * skin
     const ao = template[a + 3] / 1000
     const lashes =
       smooth(3.45, 3.89, y) *
@@ -339,9 +347,23 @@ export function portrait(p: Person, atlas: Atlas) {
     const brow = template[a + 5] / 1000
     field.set([atlasWeight, cavity * shadow, scalp, brow * (1 - 0.18 * fade)], 4 * i)
     uv.set(
-      [(col + clamp(h, 0.005, 0.995)) / columns, (row + clamp(v, 0.005, 0.995)) / 2],
+      [(col + clamp(h, 0.005, 0.995)) / columns, (row + clamp(v, 0.005, 0.995)) / rows],
       2 * i,
     )
+  }
+  if (rows === 1) {
+    // Unmapped vertices have zero weight, but their UVs still interpolate
+    // across the last triangle. Extend adjacent skin instead of sampling
+    // the corner of the backdrop on the way to zero.
+    for (let i = 0; i < triangles.length; i += 3) {
+      for (let j = 0; j < 3; j++) {
+        const a = triangles[i + j], b = triangles[i + (j + 1) % 3]
+        if (a < skinCount && b < skinCount && shape[5 * a + 3] < 0 && shape[5 * b + 3] >= 0) {
+          uv[2 * a] = uv[2 * b]
+          uv[2 * a + 1] = uv[2 * b + 1]
+        }
+      }
+    }
   }
   const geo = new T.BufferGeometry()
   geo.setIndex(new T.BufferAttribute(triangles, 1))
@@ -361,7 +383,7 @@ export function portrait(p: Person, atlas: Atlas) {
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
       beard: { value: beard },
-      tile: { value: new T.Vector4(col / columns, row / 2, 1 / columns, .5) },
+      tile: { value: new T.Vector4(col / columns, row / rows, 1 / columns, 1 / rows) },
       skinTone: { value: tones[p.face] },
       hairTone: { value: new T.Color(p.hair) },
       irisTone: { value: new T.Color(iris) },

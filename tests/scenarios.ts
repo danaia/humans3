@@ -343,7 +343,9 @@ for (const seed of [1, 4, 7, 12, 18]) {
       w.tick(dt, crowd)
       const side = w.next.off - w.now.off
       const last = w.now.off - w.prev.off
-      if (Math.abs(side) > 0.22 || Math.abs(side - last) > 0.27)
+      // A 80 cm jogging stride covers more ground laterally than a walk.
+      const lateralLimit = w.p.runner ? .306 : .22
+      if (Math.abs(side) > lateralLimit || Math.abs(side - last) > (w.p.runner ? .36 : .27))
         throw Error('Excessive lateral step or reversal')
       waits[w.id] = w.station || w.action || w.speed > 0.15 ? 0 : waits[w.id] + dt
       longestWait = Math.max(longestWait, waits[w.id])

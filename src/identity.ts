@@ -71,6 +71,7 @@ const accessories = [
   ['#51372c', '#a1988c'],
   ['#e3d8c9', '#201717'],
   ['#543125', '#8a442c'],
+  ['#ffedce', '#1b1413'],
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -97,7 +98,11 @@ function traits(seed: number) {
 
 export function identity(seed: number, face: number, style: number, outfit = face) {
   const rand = seededRandom(seed)
-  const character = traits(seed)
+  const runner = face === 12
+  const character = runner ? {
+    build: 'Athletic' as const, mass: -.18, athletic: 1, patience: .44, attention: .94,
+    agility: .96, favor: 0, temperament: 'Focused',
+  } : traits(seed)
   const { mass, athletic, patience, agility, favor } = character
   const vary = (a: number, b: number) => mix(a, b, rand())
   const secondary = Math.floor(rand() * walks.length)
@@ -107,7 +112,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     (v, i) => mix(v, other[i], blend) * vary(0.94, 1.06),
   )
   const feminine = [0, 3, 4, 7, 8, 11].includes(face)
-  const height = feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
+  const height = runner ? 1.8 : feminine ? vary(1.57, 1.79) : vary(1.69, 1.94)
   const scale = height / 1.75
   const legs = height * vary(0.476, 0.499)
   const thigh = legs * vary(0.502, 0.524)
@@ -143,6 +148,7 @@ export function identity(seed: number, face: number, style: number, outfit = fac
   const sleeve = scale * (0.67 + 0.33 * size + 0.063 * athletic) * (feminine ? 0.93 : 1.02)
   return {
     ...character,
+    runner,
     seed,
     face,
     outfit,
@@ -178,9 +184,9 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     forearm,
     trunk,
     foot,
-    cadence: clamp(cadence * pace, 80, 144),
-    step: legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
-    width: width + 0.041 * mass + 0.015,
+    cadence: runner ? 158 : clamp(cadence * pace, 80, 144),
+    step: runner ? .8 : legs * clamp(ratio * (1 + 0.055 * athletic - 0.085 * mass - Math.abs(favor) * 0.42), 0.59, 0.92),
+    width: runner ? .105 : width + 0.041 * mass + 0.015,
     shift: shift * (1 + 0.14 * mass - 0.11 * athletic),
     twist: twist * (1 + 0.32 * (agility - 0.5)),
     swing,
@@ -189,10 +195,10 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     lift: lift * (1 + (agility - 0.5) * 0.16),
     rise: rise * (1 - mass * 0.1),
     support: support * (1 + 0.17 * mass - athletic * 0.05),
-    out: vary(0.026, 0.17),
+    out: runner ? .052 : vary(0.026, 0.17),
     asym: vary(-0.089, 0.089),
     roll: vary(0.033, 0.069),
-    gaze: vary(-0.048, 0.095),
+    gaze: runner ? .048 : vary(-0.048, 0.095),
     lag: vary(0.06, 0.28),
     bend: vary(0.012, 0.077),
     fit: vary(0.91, 1.12),

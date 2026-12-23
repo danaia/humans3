@@ -7,7 +7,7 @@ const firstCuts = ['bun', 'fade', 'quiff', 'bob', 'waves', 'sweep', 'crop', 'pon
 const otherCuts = [
   'sweep', 'lob', 'curls', 'crop', 'long', 'quiff', 'chignon', 'sweep', 'crop',
   'bob', 'waves', 'curls', 'lob', 'waves', 'fade', 'bun', 'crop',
-  'curls', 'sweep', 'quiff', 'waves',
+  'curls', 'sweep', 'quiff', 'waves', 'fade',
 ] as const
 export const cuts = {
   crop: 'Crop', fade: 'Tapered coils', curls: 'Curls', sweep: 'Side sweep', quiff: 'Quiff',

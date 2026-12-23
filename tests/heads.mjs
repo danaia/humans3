@@ -10,8 +10,8 @@ import { dimensions, portrait, unpack } from '../src/portrait.ts'
 
 const bytes = readFileSync(new URL('../public/heads.bin', import.meta.url))
 const data = unpack(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
-const atlas = { data, sheets: [4, 2].map(columns => ({ columns, map: new Texture() })), tones: data.faces.map(() => new Color()) }
-assert.equal(data.faces.length, 12)
+const atlas = { data, sheets: [4, 2, 1].map(columns => ({ columns, rows: columns === 1 ? 1 : 2, map: new Texture() })), tones: data.faces.map(() => new Color()) }
+assert.equal(data.faces.length, 13)
 for (const [i, face] of data.faces.entries()) {
   for (const other of data.faces.slice(0, i)) assert.notDeepEqual(face.shape, other.shape)
 }
@@ -29,8 +29,8 @@ const ratios = []
 let attachments = 0
 for (const seed of [1, 3]) {
   const crowd = population(seed)
-  assert.equal(crowd.length, 29)
-  assert.deepEqual(crowd.slice(25).map(w => w.p.face), [8, 9, 10, 11])
+  assert.equal(crowd.length, 30)
+  assert.deepEqual(crowd.slice(25).map(w => w.p.face), [8, 9, 10, 11, 12])
   assert.ok(crowd.slice(25).every(w => !w.station && w.speed > 0))
   for (const walker of crowd) {
     const { p } = walker
@@ -45,7 +45,7 @@ for (const seed of [1, 3]) {
     assert.ok((width - measured) * (width - height / golden) < 0)
     ratios.push(height / width)
     const head = portrait(p, atlas)
-    assert.equal(head.mesh.material.map, atlas.sheets[p.face < 8 ? 0 : 1].map)
+    assert.equal(head.mesh.material.map, atlas.sheets[p.face < 8 ? 0 : p.face < 12 ? 1 : 2].map)
     for (const [name, attr] of Object.entries(data.expressions)) {
       assert.equal(head.mesh.geometry.getAttribute(name), attr, 'Expression buffer should be shared')
     }

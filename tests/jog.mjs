@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict'
+import { Vector3 } from 'three'
+import { population } from '../src/crowd.ts'
+import { pose, ball, heel, toe, sole } from '../src/walk.ts'
+
+const dt = 1 / 120
+const range = values => Math.max(...values) - Math.min(...values)
+const kai = crowd => crowd.find(w => w.p.runner)
+
+// Compare the same arm at the same point in many steps, away from
+// other pedestrians. Randomness should change the gesture, not the feet.
+const solo = kai(population(1))
+const p = solo.p
+const heights = [[], []], curls = [[], []]
+let slip = 0, flight = 0, minY = Infinity, peakHand = 0, peakKnee = 0
+let last = pose(solo)
+for (let frame = 0; frame < 24 / dt; frame++) {
+  const trip = solo.trips, count = solo.count
+  solo.tick(dt, [])
+  const a = pose(solo)
+  if (trip !== solo.trips) {
+    assert.equal(solo.opacity, 0)
+    last = a
+    continue
+  }
+  if (!a.limbs.some(l => l.foot.planted)) flight += dt
+  for (const [i, l] of a.limbs.entries()) {
+    const { foot, knee, hip, shoulder, elbow, wrist } = l
+    const before = last.limbs[i]
+    for (const [a, b, length] of [[hip, knee, p.thigh], [knee, foot.ankle, p.shin],
+      [shoulder, elbow, p.arm], [elbow, wrist, p.forearm]])
+      assert(Math.abs(a.distanceTo(b) - length) < 1e-5)
+    const rear = new Vector3(0, -sole, heel).multiplyScalar(p.foot).applyQuaternion(foot.q).add(foot.ankle)
+    const tip = new Vector3(0, 0, (toe - ball) * p.foot).applyQuaternion(foot.toeQ).add(foot.joint)
+    minY = Math.min(minY, rear.y, tip.y, foot.joint.y)
+    if (foot.planted && before.foot.planted && foot.pivot === before.foot.pivot)
+      slip = Math.max(slip, foot.contact.distanceTo(before.foot.contact))
+    peakHand = Math.max(peakHand, wrist.distanceTo(before.wrist) / dt)
+    peakKnee = Math.max(peakKnee, knee.distanceTo(before.knee) / dt)
+    if (solo.count !== count && solo.now.side === (i ? -1 : 1)) {
+      heights[i].push(wrist.y - shoulder.y)
+      curls[i].push(l.curl)
+      assert(wrist.y > a.limbs[1 - i].wrist.y, 'Opposite arm should lead at landing')
+    }
+  }
+  last = a
+}
+assert(flight / 24 > .15 && flight / 24 < .25, 'Keep the short flight of an easy jog')
+assert(slip < 1e-5 && minY > -1e-5)
+assert(peakHand < 5 && peakKnee < 6.5, 'Discontinuous limb motion')
+assert(heights.every(a => range(a) > .05) && curls.every(a => range(a) > .18))
+assert.deepEqual(pose(solo).limbs, last.limbs, 'Repainting a paused frame must not change the arms')
+
+const crowd = population(1), runner = kai(crowd)
+const crossings = new Set()
+let bank = 0, tuck = 0, margin = Infinity, slow = 0, maxWait = 0
+const start = runner.offset
+let firstExit = 0
+for (let i = 0; i < 34 / dt; i++) {
+  for (const w of crowd) w.tick(dt, crowd)
+  if (!runner.trips) firstExit = runner.offset
+  crossings.add(runner.lane)
+  bank = Math.max(bank, Math.abs(runner.bank))
+  tuck = Math.max(tuck, ...runner.armTuck)
+  slow = runner.speed < .2 ? slow + dt : 0
+  maxWait = Math.max(maxWait, slow)
+  const pos = runner.center.pos
+  for (const o of crowd) if (o !== runner)
+    margin = Math.min(margin, pos.distanceTo(o.center.pos) - runner.clearance - o.clearance)
+}
+assert(firstExit - start > 3 && crossings.size >= 3, 'Missing diagonal routes')
+assert(margin > 0 && maxWait < 1.5 && bank > .06 && tuck > .18)
+assert(!runner.action && !runner.peer && !runner.pocket && !runner.leftPocket)
+console.log({ flight, slip, minY, peakHand, peakKnee, armRange: heights.map(range), margin, maxWait })

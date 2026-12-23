@@ -27,6 +27,7 @@ try {
   await page.route('**/fit', (r) => r.fulfill({ contentType: 'text/html', body: '<html></html>' }))
   await page.route('**/sheet.jpg', (r) => r.fulfill({ path: join(out, 'faces.jpg') }))
   await page.route('**/sheet2.jpg', (r) => r.fulfill({ path: join(out, 'faces2.jpg') }))
+  await page.route('**/kai.jpg', (r) => r.fulfill({ path: join(out, 'kai.jpg') }))
   await page.goto(server.resolvedUrls.local[0] + 'fit')
   await page.addScriptTag({ path: join(root, 'node_modules/delaunator/delaunator.min.js') })
   const encoded = await page.evaluate(bake)
@@ -48,6 +49,7 @@ try {
   const sizes = Uint32Array.from(levels, (level) => level.length / 2)
   const bytes = Buffer.concat([
     base,
+    Buffer.alloc(base.length % 4), // align the Uint32 level counts after 16-bit fits
     Buffer.from(sizes.buffer),
     ...levels,
     Buffer.from(encoded.muscles, 'base64'),
@@ -129,14 +131,20 @@ async function bake() {
   const c = document.createElement('canvas')
   c.width = c.height = 720
   const ctx = c.getContext('2d', { willReadFrequently: true })
-  for (let f = 0; f < 12; f++) {
+  const kai = await (await fetch('/heads/kai.json')).json()
+  for (let f = 0; f < 13; f++) {
+    const runner = f === 12
+    if (runner) {
+      image.src = '/kai.jpg'
+      await image.decode()
+    }
     if (f === 8) {
       image.src = '/sheet2.jpg'
       await image.decode()
     }
-    const columns = f < 8 ? 4 : 2
-    const w = image.width / columns, h = image.height / 2
-    const cell = f % 8
+    const columns = runner ? 1 : f < 8 ? 4 : 2
+    const w = image.width / columns, h = image.height / (runner ? 1 : 2)
+    const cell = runner ? 0 : f % 8
     // The original atlas crops each face very closely. Padding gives the
     // detector room for the forehead and jaw. Store UVs in the unpadded cell.
     ctx.fillStyle = '#94807a'
@@ -146,7 +154,7 @@ async function bake() {
     const { coeff, values, template: control, observed } = fitPhoto(b, pts)
     // The tightly cropped atlas has no jaw outline. Apply the studio's
     // shape controls to the parts that the landmarks cannot constrain.
-    const [jaw, chin, cheeks, lips, nose, bridge, age] = [
+    const controls = [
       [44, 47, 57, 62, 44, 47, 30],
       [65, 51, 64, 62, 53, 45, 35],
       [66, 59, 50, 46, 59, 53, 37],
@@ -160,23 +168,18 @@ async function bake() {
       [58, 55, 51, 51, 56, 64, 31],
       [39, 46, 57, 51, 44, 49, 36],
     ][f]
-    const rest = edit(b.base, sample(b.base, b.modes, coeff), {
-      ...values,
-      jaw,
-      chin,
-      cheeks,
-      lips,
-      nose,
-      bridge,
-      age,
-    })
+    // Reuse Kai's actual studio fit. Detection here supplies the UVs only.
+    const shape = runner ? kai.values : { ...values, ...Object.fromEntries(
+      ['jaw', 'chin', 'cheeks', 'lips', 'nose', 'bridge', 'age'].map((name, i) => [name, controls[i]]),
+    ) }
+    const rest = edit(b.base, sample(b.base, b.modes, runner ? kai.coeff : coeff), shape)
     const open = rest.slice()
     b.pose(
       rest,
       {
-        ...both('mouthSmile', [0.13, 0.07, 0.02, 0.09, 0.16, 0.035, 0.06, 0.1, 0.12, 0.04, 0.065, 0.11][f]),
+        ...both('mouthSmile', [0.13, 0.07, 0.02, 0.09, 0.16, 0.035, 0.06, 0.1, 0.12, 0.04, 0.065, 0.11, 0.035][f]),
         ...both('eyeSquint', 0.15),
-        ...both('eyeBlink', 0.11 + (values.hood - 45) * 0.003),
+        ...both('eyeBlink', 0.11 + (shape.hood - 45) * 0.003),
       },
       open,
     )

@@ -1,6 +1,6 @@
 # Stride
 
-Twenty-six walkers share a city block with three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+Twenty-six walkers and a jogger share a city block with three people reading their phones on the sidewalk. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
 
 ```sh
 npm ci
@@ -34,7 +34,8 @@ The pipeline uses linear half-float color and depth, half-resolution occlusion w
 
 ## Follow a walk
 
-- Click a person to follow them. The left and right arrows cycle through all 29 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–29. Esc returns to the street.
+- Click a person to follow them. The left and right arrows cycle through all 30 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–30. Esc returns to the street.
+- Press **J** or choose **Jogger** in the camera menu to follow Kai, person **30** in teal. Try **Side view** for foot contact or **Front view** to see how he moves his shoulders through a gap. Press **R** for another crowd and different arm and route variations.
 - Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
 - **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
 - Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
@@ -112,9 +113,15 @@ After a hold-up, some walkers briefly quicken their steps as space opens beside 
 
 Predictions guide future steps. Each footfall still checks body clearance through the entire step and checks shoes against committed footprints. A walker can still stop when there is no safe gap. A step already in progress keeps its planted foot.
 
+### Kai's jog
+
+Kai chooses a diagonal route between corners of the main crossing. After the fade he chooses another entrance, favouring open space. At each landing, `src/jog.ts` scores five steps of several possible paths against the shared forecast. The planner can carry him through a gap, shorten his stride, let someone pass or take a step back. The next landing still needs the same shoe and body clearance as a walking step.
+
+In open space he aims for 158 steps per minute and 80 cm per step. The leg solver holds the shoe at the heel and then the ball, bends the knee on landing and lets both feet leave the ground briefly. The torso leans into turns. Each arm follows the opposite leg with independent changes in swing, elbow bend, wrist timing and finger curl. Those changes follow the step clock so pausing and replaying preserve the pose. `tests/jog.mjs` checks planted feet, limb lengths, arm variation, flight time and crowd clearance.
+
 ## Faces and hair
 
-The local Humans 2 studio fits the twelve generated faces in `public/faces.jpg` and `public/faces2.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes, expressions and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The source crops end below the lips. For close-ups, the skin shader wraps fine detail from the same face’s cheek or beard around the chin and softens shadows baked into the cheeks.
+The local Humans 2 studio fits the thirteen generated faces in `public/faces.jpg`, `public/faces2.jpg` and `public/kai.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes, expressions and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The first twelve source crops end below the lips. For close-ups, the skin shader wraps fine detail from the same face’s cheek or beard around the chin and softens shadows baked into the cheeks.
 
 During each crowd scan, a walker samples the route about 1½ and 3–4 steps ahead, including the lateral movement of the planned step. If someone is on a crossing path, the walker briefly tracks their predicted position, then looks back into the open lane. When the path is clear, walkers occasionally glance down at the pavement or across the street. The eyes lead, the skull turns, and the neck follows with a smaller tilt. Timing and direction vary by person. An approaching pedestrian or a change in direction takes priority. During a phone check they converge on small patches of the moving screen.
 
@@ -130,7 +137,7 @@ Each head has 1,152 scalp anchors. The cuts in `src/hairStyles.ts` use the Human
 
 Hair takes one instanced draw per visible head. A broad ribbon provides coverage at a distance. In close-ups the shader adds two narrower locks and up to five fine strands per guide, with highlights aligned to the hair and filtered fiber detail. Density changes the number of active guides and their width without rebuilding buffers. Above 100% the extra fullness comes from wider locks, keeping the maximum at eight ribbons per guide.
 
-To regenerate the head data, run `node tools/bake_heads.mjs humans2` with the studio's dependencies and Playwright Chromium installed. The script uses the studio's local face detector, fit, shape controls and groom, then uses its meshoptimizer package to simplify the common face topology. It writes only the packed data and the [ICT](public/ICT-LICENSE.txt) and [hair shader](public/HAIR-SHADER-LICENSE.txt) notices here. Normal playback and tests need only this project.
+To regenerate the head data, run `node tools/bake_heads.mjs humans2` with the studio's dependencies, Playwright Chromium and the Kai preset installed. Kai uses the coefficients and controls in the studio's `public/heads/kai.json` and a JPEG copy of `tools/references/Kai.png`. The script uses the studio's local face detector, fit, shape controls and groom, then uses its meshoptimizer package to simplify the common face topology. It writes only the packed data and the [ICT](public/ICT-LICENSE.txt) and [hair shader](public/HAIR-SHADER-LICENSE.txt) notices here. Normal playback and tests need only this project.
 
 ## Automatic level of detail
 
@@ -164,7 +171,7 @@ The [overhead crossing](https://www.youtube.com/watch?v=26F_EcacVPU) informed sp
 
 Sixteen walkers head east or west through the main crosswalk. Six walk perpendicular to them along the sidewalks. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share one outer crosswalk. The callers use the other, walking in opposite directions.
 
-Each pedestrian keeps one direction. They fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares twelve base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
+The walkers keep their original directions. They fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares thirteen base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
 
 ## Verification
 
