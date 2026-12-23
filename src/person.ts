@@ -257,7 +257,8 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number, 
   const { socket: shoulder, arm, forearm, scale: k } = p
   const upper = s.joint(v(side * shoulder, p.trunk, 0))
   const lower = s.joint(v(side * shoulder, p.trunk - arm, 0))
-  const hand = s.joint(v(side * shoulder, p.trunk - arm - forearm, 0))
+  const palm = v(side * shoulder, p.trunk - arm - forearm, 0)
+  const hand = s.joint(palm)
   const bend = s.joint(v(side * shoulder, p.trunk - arm, 0))
   sleeve(s, p, side, clavicle, upper, lower, bend, skin)
   const updateArm = (pose: Pose, i: number) => {
@@ -269,15 +270,18 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number, 
     s.set(hand, wrist, handQ)
   }
   if (p.smoker && side < 0) {
-    smokingGrip(s, hand, k, skin)
-    return updateArm
+    const fingers = smokingGrip(s, hand, palm, k, skin)
+    return (pose: Pose, i: number) => {
+      updateArm(pose, i)
+      const { wrist, handQ } = pose.limbs[i]
+      fingers(wrist, handQ, pose.smokerTime)
+    }
   }
   if (calling) {
     buildCallGrip(s, hand, p, side, skin)
     return updateArm
   }
   const h = k * (p.feminine ? 0.93 : 1.04)
-  const palm = v(side * shoulder, p.trunk - arm - forearm, 0)
   s.ellipsoid(
     hand,
     v(0, -0.045, 0).multiplyScalar(h),
@@ -467,8 +471,8 @@ export function makePerson(p: Person, atlas?: Atlas, callSide = 0) {
       s.set(top, a.chest, a.chestQ)
       s.set(neck, a.neck, a.neckQ)
       s.set(head, a.head, a.headQ)
-      if (mouth !== undefined && neutral && a.smoke) {
-        const offset = lipContact(a.smoke.pucker).sub(neutral).multiplyScalar(p.scale)
+      if (mouth !== undefined && neutral) {
+        const offset = lipContact(a.smoke?.pucker ?? 0).sub(neutral).multiplyScalar(p.scale)
         s.set(mouth, offset.applyQuaternion(a.headQ).add(a.head), a.headQ)
       }
       face?.update(a)

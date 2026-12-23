@@ -355,7 +355,9 @@ for (const seed of [1, 4, 7, 12, 18]) {
     for (const w of crowd)
       if (w.station && !(w.p.age && w.speed)) {
         const a = frames[w.id]
-        if (w.reader !== !!a.phone || w.speed !== 0 || a.limbs.some((l) => !l.foot.planted))
+        // The smoker can reposition one foot at a time against the pole.
+        const supported = w.p.smoker ? a.limbs.some(l => l.foot.planted) : a.limbs.every(l => l.foot.planted)
+        if (w.reader !== !!a.phone || !!w.p.smoker !== !!a.smoke || w.speed !== 0 || !supported)
           throw Error('Stationary person lost stance or has the wrong prop')
         if (w.station.seated && (a.pelvis.y < 0.5 || a.pelvis.y > 0.56)) throw Error('Invalid seated height')
       }

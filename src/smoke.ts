@@ -9,11 +9,53 @@ export const cigaretteGrip = new T.Vector3(.043, -.145, .019)
 export function lipContact(pucker: number, out = new T.Vector3()) {
   return out.set(-.002, -.0555 - .001 * pucker, .091 + .009 * pucker)
 }
+
+export const smokerStation = { x: 4.083, z: -4.076, yaw: Math.PI / 2, seated: false }
+export const finish = { rise: 27.72, release: 29.86, stamp: 31.02, walk: 32.16 }
+// All offsets are relative to the original stance, facing down the sidewalk.
+export const stamp = { side: -.154, ahead: .435, angle: -.06 }
+export const support = { side: .105, ahead: .21, angle: -.11 }
+export const departure = { side: -.027, ahead: .166 }
+export const releaseWrist = new T.Vector3(smokerStation.x + .203, .957, smokerStation.z + .24)
+export const releaseHand = new T.Quaternion().setFromEuler(
+  new T.Euler(-.72, smokerStation.yaw + .24, .18, 'YXZ'),
+)
+
+export function smokerPose(t: number) {
+  const open = smooth(5.15, 6.7, t) * smooth(18.65, 16.65, t)
+  const up = smooth(finish.rise, 28.96, t)
+  const tucked = smooth(16.9, 19.05, t) * (1 - up)
+  const stepOut = smooth(5.23, 6.12, t)
+  const stepBack = smooth(17.76, 18.38, t)
+  const left = smooth(16.86, 17.42, t) * smooth(28.88, 28.32, t)
+  const heelUp = smooth(28.24, 27.64, t)
+  const smoke = smoking(t)
+  const press = smooth(30.38, finish.stamp, t)
+  const load = smooth(30.78, 31.3, t)
+  const grind = smooth(31.04, 31.29, t) * smooth(31.71, 31.36, t)
+  const lookDown = smooth(28.82, 29.75, t) * smooth(31.96, 31.35, t)
+  const balance = smooth(30.12, 30.59, t) * (1 - load)
+  return {
+    ...smoke, left, wide: stepOut - stepBack, back: stepBack, heelUp,
+    up, press, grind, lookDown, lower: smooth(28.93, finish.release, t),
+    rightArm: smooth(30.64, 29.97, t), leftArm: smooth(31.82, 31.06, t),
+    turn: -.37 * open + .17 * tucked,
+    shift: mix(.008, departure.side, load) - .045 * open + .039 * tucked + .06 * balance,
+    surge: .038 * tucked + mix(.024 * up, departure.ahead, load),
+    sink: .019 + .015 * left + .028 * left * (1 - left) + .017 * grind,
+    tilt: .157 * (1 - up) - .21 * open - .084 * tucked + .043 * balance,
+    hipTurn: .14 * (1 - up) - .23 * open - .09 * tucked + .075 * grind,
+    kneeOut: .49 - .19 * open + .12 * tucked - .31 * up,
+    sway: (.227 + .012 * smoke.draw - .023 * smoke.settle) * (1 - up) - .114 * open + .112 * tucked - .056 * balance,
+    pitch: -.094 - .084 * tucked + .003 * smoke.breath - .003 * smoke.draw + .01 * smoke.settle + .112 * up + .123 * lookDown,
+    roll: .072 * (1 - up) - .073 * open + .04 * tucked - .018 * smoke.draw,
+  }
+}
+
 export function smoking(time: number) {
   // Unequal pauses between drags. Keep the hand up for a moment after
   // the pull, then clear the lips before releasing the breath.
-  const loop = time % 32
-  const phase = loop < 10 ? loop : loop < 22.5 ? loop - 10 : loop - 22.5
+  const phase = time < 10 ? time : time < 22.5 ? time - 10 : time - 22.5
   const draw = smooth(.78, 1.88, phase) * smooth(4.09, 3.11, phase)
   const inhale = smooth(1.83, 2.25, phase) * smooth(3.18, 2.8, phase)
   const exhale = smooth(3.76, 4.19, phase) * smooth(5.53, 4.49, phase)
@@ -63,7 +105,26 @@ export function cigarette(scale: number, seed: number) {
   piece(.046, .047, 0xe1dfd5)
   const ember = piece(.0035, .071, 0x5b2412, true)
   piece(.006, .0755, 0x706c64)
-  prop.scale.setScalar(scale)
+  // Solve the flight from the release pose so it also works when the
+  // hand was off camera. Rotate about the centre rather than the filter.
+  const startQ = releaseHand.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI))
+  const half = .039 * scale
+  const start = cigaretteGrip.clone().multiplyScalar(scale).applyQuaternion(releaseHand).add(releaseWrist)
+    .add(new T.Vector3(half, 0, 0).applyQuaternion(startQ))
+  const floor = .004 * scale
+  const end = new T.Vector3(smokerStation.x + stamp.ahead, floor, smokerStation.z - stamp.side)
+  const fall = Math.sqrt(2 * (start.y - floor) / 9.81)
+  const restQ = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.04)
+  const offset = new T.Vector3()
+  function drop(age: number, crush: number) {
+    const u = Math.min(1, age / fall)
+    const bounce = Math.max(0, Math.min(.1, age - fall))
+    prop.quaternion.copy(startQ).slerp(restQ, u)
+    prop.rotateZ(Math.PI * 2 * u)
+    prop.position.lerpVectors(start, end, .93 * u + .7 * bounce)
+    prop.position.y = start.y - 4.905 * (fall * u) ** 2 + 4.905 * bounce * (.1 - bounce) - .002 * crush
+    prop.position.add(offset.set(-half, 0, 0).applyQuaternion(prop.quaternion))
+  }
 
   // A single instanced draw for the fine thread of smoke and the wider
   // exhale. Each particle is a soft, camera-facing patch in world space.
@@ -127,23 +188,28 @@ export function cigarette(scale: number, seed: number) {
     else p.flow.set(.02, .22 + .025 * p.seed, 0)
   }
   function update(pose: Pose) {
-    const time = pose.time
-    const { inhale, pucker } = pose.smoke!
-    const { wrist, handQ } = pose.limbs[0]
-    prop.quaternion.copy(handQ)
-    prop.rotateY(Math.PI)
-    prop.position.copy(cigaretteGrip).multiplyScalar(scale).applyQuaternion(handQ).add(wrist)
+    const time = pose.smokerTime
+    const inhale = pose.smoke?.inhale ?? 0
+    const pucker = pose.smoke?.pucker ?? 0
+    const crush = smooth(finish.stamp - .04, finish.stamp + .07, time)
+    prop.scale.set(scale, scale * (1 - .69 * crush), scale)
+    if (time < finish.release) {
+      const { wrist, handQ } = pose.limbs[0]
+      prop.quaternion.copy(handQ)
+      prop.rotateY(Math.PI)
+      prop.position.copy(cigaretteGrip).multiplyScalar(scale).applyQuaternion(handQ).add(wrist)
+    } else drop(time - finish.release, crush)
     tip.set(.074 * scale, 0, 0).applyQuaternion(prop.quaternion).add(prop.position)
     lipContact(pucker, mouth).multiplyScalar(scale).applyQuaternion(pose.headQ).add(pose.head)
     direction.set(.08, 0, 1).applyQuaternion(pose.headQ)
-    ember.material.emissiveIntensity = .38 + 3.2 * inhale + .09 * noise(time * 8, seed)
+    ember.material.emissiveIntensity = (1 - crush) * (.38 + 3.2 * inhale + .09 * noise(time * 8, seed))
     if (time - last > .3 || time < last) {
       for (const p of particles) p.born = -Infinity
       next = time
     }
     // Interpolate between consecutive poses at a fixed rate so the
     // travelling cigarette leaves an unbroken trail at any playback speed.
-    while (next <= time) {
+    while (next <= time && next < finish.stamp) {
       const f = next === time ? 1 : (next - last) / (time - last)
       const { exhale, inhale } = smoking(next)
       emit(next, f, .125 - .079 * inhale, false)

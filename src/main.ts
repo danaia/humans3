@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { departure, finish } from './smoke'
 import '@fontsource-variable/inter/index.css'
 import './styles.css'
 import {
@@ -397,6 +398,11 @@ async function start() {
       w.predict(w.p.runner ? .22 : .15, predicted)
       goal.lerp(predicted, smooth(1.2, fullBodyDistance(w), distance))
     }
+    if (w?.p.smoker && w.station) {
+      const transfer = smooth(finish.stamp - .24, finish.walk, w.smokerTime)
+      goal.x += departure.ahead * transfer
+      goal.z -= departure.side * transfer
+    }
     if (w?.p.rollator && target) {
       goal.x += Math.sin(target.yaw) * .27
       goal.z += Math.cos(target.yaw) * .27
@@ -441,15 +447,17 @@ async function start() {
     }
     if (entering && edgeDistance < 0.35) goal[w.axis] += w.dir * (0.35 - edgeDistance)
     look.lerp(goal, factor + close * (1 - factor))
-    const yaw = angle + (target?.yaw ?? 0)
+    const leaving = w?.p.smoker && mode === 'Follow' ? smooth(finish.rise, finish.release, w.smokerTime) : 0
+    const yaw = angle + (target?.yaw ?? 0) - .63 * leaving
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
     // Leave room for the cigarette and the start of the plume on a phone.
     const smokingPortrait = w?.p.smoker && mode === 'Portrait'
     const fit = Math.max(1, (phone ? 0.57 : smokingPortrait ? .62 : show ? .85 + .06 * approach : pair ? .71 :
       mode === 'Follow' ? .55 : 0) / camera.aspect)
     const d = distance * (show ? .97 + .14 * approach : 1) * fit * (height / 1.75) * (innerHeight < 550 ? 1.18 : 1)
-    const r = d * Math.cos(pitch)
-    const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(pitch), r * Math.cos(heading))
+    const elevation = pitch + .095 * leaving
+    const r = d * Math.cos(elevation)
+    const dest = new T.Vector3(r * Math.sin(heading), d * Math.sin(elevation), r * Math.cos(heading))
     dest.add(look)
     camera.position.lerp(dest, snap ? 1 : 1 - (1 - close) * Math.exp(-dt * 15))
     camera.lookAt(look)

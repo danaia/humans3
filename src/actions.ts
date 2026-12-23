@@ -1,4 +1,4 @@
-import { cigaretteGrip, lipContact, type smoking } from './smoke'
+import { cigaretteGrip, lipContact, releaseHand, releaseWrist, type smokerPose } from './smoke'
 import { Vector3 as V, Quaternion as Q, Plane } from 'three'
 import type { spectator } from './audience'
 import type { Walker } from './crowd'
@@ -126,7 +126,7 @@ const turn = (x: number, y: number, z: number, a: number) => new Q().setFromAxis
 type ArmFrame = {
   child: ReturnType<typeof spectator> | null
   juggling?: CatchHand
-  smoke?: ReturnType<typeof smoking> & { head: V; headQ: Q }
+  smoke?: ReturnType<typeof smokerPose> & { head: V; headQ: Q }
   device: ReturnType<typeof phoneTarget>
   pos: V
   facing: Q
@@ -179,17 +179,22 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
     wrist.lerp(contact, draw).add(local(-.035, 0, .055).multiplyScalar(4 * draw * (1 - draw)))
     palm.multiply(turn(0, 1, 0, 1.71 - .61 * settle)).multiply(turn(0, 0, 1, .68 + .09 * settle))
       .multiply(turn(1, 0, 0, -2.34 + .4 * settle)).slerp(raised, draw)
-    solve(wrist, local(-.31, -1, .04), 1)
-    return { palm, weight: 1, close: .35 - .09 * draw }
+    const { lower, rightArm } = frame.smoke
+    wrist.lerp(releaseWrist, lower).addScaledVector(local(-.036, 0, .042), 4 * lower * (1 - lower))
+    palm.slerp(releaseHand, lower)
+    solve(wrist, local(-.31, -1, .04 - .65 * lower), rightArm)
+    return { palm, weight: rightArm, close: .35 - .09 * draw }
   }
   if (frame.smoke) {
     // Tuck the fingers behind the denim with just the heel of the
     // hand at the opening. Let the elbow settle beside the ribs.
     const seam = pocketSeam(p, side)[1]
-    seam.add(new V(-.023, -.007, -.009).multiplyScalar(k))
-    solve(seam.applyQuaternion(pelvisQ).add(pelvis), local(.46, 0, -.57), 1)
-    palm = pelvisQ.clone().multiply(turn(0, 0, 1, -.43)).multiply(turn(1, 0, 0, .05))
-    return { palm, weight: 1, close: .1 }
+    seam.add(new V(-.036, -.009, -.024).multiplyScalar(k))
+    const { leftArm } = frame.smoke
+    seam.addScaledVector(new V(.045, .115, .03), k * 4 * leftArm * (1 - leftArm))
+    solve(seam.applyQuaternion(pelvisQ).add(pelvis), local(.46, 0, -.57), leftArm)
+    palm = pelvisQ.clone().multiply(turn(0, 0, 1, -.39)).multiply(turn(1, 0, 0, .015))
+    return { palm, weight: leftArm, close: .1 }
   }
   if (frame.child) {
     const { reach, settle, raise, open, bounce, sway } = frame.child

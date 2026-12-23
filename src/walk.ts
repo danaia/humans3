@@ -1,4 +1,4 @@
-import { smoking } from './smoke'
+import { departure, finish, smokerPose, stamp, support } from './smoke'
 import { Vector3 as V, Quaternion as Q, Euler } from 'three'
 import { clamp, drift, mix, smooth } from './identity'
 import type { Sample } from './motion'
@@ -89,18 +89,30 @@ function jogRise(w: Walker) {
   return (-.038 + arc) * smooth(.05, .88, drive)
 }
 
+// Ground targets are the balls of the feet in the station's frame.
+// Swing the crossing shoe around the planted shin, then let its heel
+// settle independently while the forefoot stays flat on the pavement.
+function poleFoot(w: Walker, side: number, stance: ReturnType<typeof smokerPose>) {
+  const { left, wide, back, press, grind } = stance
+  const right = side < 0
+  const crossed = 1 - wide - back
+  const arc = (u: number) => 4 * u * (1 - u)
+  const lift = right ? arc(crossed) + wide * back * 4 + arc(press) : arc(left)
+  const x = right ? .225 * crossed - .277 * wide + mix(-.078, stamp.side, press) * back : mix(support.side, .284, left)
+  const z = right ? .30 * crossed + .31 * wide + mix(.062, stamp.ahead, press) * back + .153 * arc(crossed) : mix(support.ahead, .27, left)
+  const yaw = w.now.yaw + (right ? .24 * crossed - .53 * wide + stamp.angle * back + .18 * grind : mix(support.angle, .24, left))
+  const pitch = right ? .64 * crossed + .79 * back * stance.heelUp + .13 * lift + .11 * grind : .1 * lift
+  const q = rot(yaw, pitch)
+  const joint = w.now.pos.clone().addScaledVector(across(w.now.yaw), x).addScaledVector(forward(w.now.yaw), z)
+  joint.y = (right ? .061 : .034) * lift
+  const ankle = new V(0, sole, -ball).multiplyScalar(w.p.foot).applyQuaternion(q).add(joint)
+  return { ankle, q, joint, toeQ: rot(yaw), contact: joint, pivot: ball, planted: lift === 0, yaw,
+    free: 0, flex: 0, pole: 0, swing: 0 }
+}
+
 function footPose(w: Walker, side: number, motion: Sample) {
   if (w.p.runner) return jogFoot(w, side)
   const { p, phase: t, prev, now, next } = w
-  if (w.p.smoker && side < 0) {
-    // The ball and toe stay flat while the heel lifts under the crossed leg.
-    const yaw = prev.angle
-    const q = rot(yaw, .64)
-    const joint = prev.print.clone()
-    const ankle = new V(0, sole, -ball).multiplyScalar(p.foot).applyQuaternion(q).add(joint)
-    return { ankle, q, joint, toeQ: rot(yaw), contact: joint, pivot: ball, planted: true, yaw,
-      free: 0, flex: 0, pole: 0, swing: 0 }
-  }
   const stance = side === now.side
   const a = stance ? now : prev
   const b = stance ? now : next
@@ -169,7 +181,17 @@ function footPose(w: Walker, side: number, motion: Sample) {
 
 export function pose(w: Walker) {
   const { p, time: t, phase: u, now, next, prev } = w
-  const { pos, yaw } = w.center
+  const center = w.center
+  const smoke = p.smoker && w.station ? smokerPose(w.smokerTime) : undefined
+  // Release the authored pose into the live gait before toe-off. Both
+  // solves use the same last footprints, even if the path ahead is busy.
+  const resume = smoke ? smooth(31.55, finish.walk, w.smokerTime) : 1
+  const yaw = center.yaw + (smoke?.turn ?? 0)
+  const pos = center.pos
+  if (smoke) {
+    const pole = new V(3.92, 0, -3.72)
+    pos.sub(pole).applyQuaternion(rot(smoke.turn)).add(pole)
+  }
   const carry = now.duration * u * (1 - u) ** 4
   const g = gesture(w)
   const { bend, reach: take, scan } = g
@@ -200,10 +222,10 @@ export function pose(w: Walker) {
   // Shift weight onto the loaded leg before turning a shoulder through
   // the gap. When resting, rock much more slowly from one hip to the other.
   const seated = w.station?.seated
-  const smoke = w.p.smoker ? smoking(t) : undefined
   const rest = smooth(0, 1, w.rest) * (1 - bend)
   const blocked = w.attention.frustration * (1 - bend) * (1 - g.reading)
-  const breath = smoke ? smoke.breath : sin((1.42 + 0.41 * p.agility) * t + p.seed + 0.4 * slow(51, 0.33))
+  let breath = sin((1.42 + 0.41 * p.agility) * t + p.seed + 0.4 * slow(51, 0.33))
+  if (smoke) breath = mix(smoke.breath, breath, resume)
   const balance =
     rest *
     (seated ? 0.22 : 1) *
@@ -218,7 +240,7 @@ export function pose(w: Walker) {
   // Arthur unloads the left leg early. His hips stay nearer the right
   // foot and the trunk dips into the handles as the left foot accepts load.
   const limp = p.rollator ? drive * smooth(-.32, .92, sin(wave + .16)) : 0
-  const shift = smoke ? .008 + .004 * slow(29, .32) : p.rollator ? .025 * load - .011 + .42 * balance : p.runner ? .014 * load + balance - .018 * w.caution + .135 * w.bank :
+  let shift = p.rollator ? .025 * load - .011 + .42 * balance : p.runner ? .014 * load + balance - .018 * w.caution + .135 * w.bank :
     motion.shift * (0.5 + p.shift / 0.083) * drive * (1 + 0.07 * slow(9)) +
     0.002 * load +
     p.favor * drive * (0.075 - 0.062 * cos(2 * wave)) +
@@ -229,9 +251,10 @@ export function pose(w: Walker) {
     0.024 * now.side * (loading - unloading) +
     (1 - drive) * 0.012 * slow(29, 0.39) +
     g.reading * (g.check?.[0] ?? 0) * 0.6
+  if (smoke) shift = mix(smoke.shift + .004 * slow(29, .32), shift + departure.side, resume)
   // Let the frame lead, then carry the hips up to it as weight
   // transfers to the planted leg. Keep knees flexed even at rest.
-  const surge = p.rollator ? -.022 - .014 * sin(2 * wave - .25) * drive : p.runner ? -.009 * sin(2 * wave) * drive : motion.surge * 0.34 * energy + (0.021 * brake - 0.012 * w.acceleration) * p.scale
+  const surge = smoke ? smoke.surge : p.rollator ? -.022 - .014 * sin(2 * wave - .25) * drive : p.runner ? -.009 * sin(2 * wave) * drive : motion.surge * 0.34 * energy + (0.021 * brake - 0.012 * w.acceleration) * p.scale
   const pelvis = pos.clone().addScaledVector(across(yaw), shift).addScaledVector(forward(yaw), surge)
   // A sudden yield cancels the next footfall. Continue at the incoming
   // velocity at contact, then absorb it over the planted leg within this step.
@@ -241,20 +264,21 @@ export function pose(w: Walker) {
     .addScaledVector(forward(yaw), act.base[2] * p.scale)
   if (take)
     pelvis.lerp(new V(take[0], 0, take[2]).multiplyScalar(p.scale).applyQuaternion(facing).add(pos), bend)
-  const tilt = smoke ? .157 :
+  let tilt =
     motion.hipRoll * (0.35 + p.roll / 0.13) * drive +
     0.005 * load +
     0.018 * slow(31, 0.42) * (1 - drive) +
     balance * 0.82
+  if (smoke) tilt = mix(smoke.tilt, tilt, resume)
   const strideBeat = cos(wave - .15)
-  const hipTurn = smoke ? .14 : p.runner ? -.091 * strideBeat * drive : motion.hipYaw * (0.53 + p.twist / 0.24) * energy
+  const hipTurn = smoke ? smoke.hipTurn : p.runner ? -.091 * strideBeat * drive : motion.hipYaw * (0.53 + p.twist / 0.24) * energy
   const pelvisQ = rot(
     yaw + hipTurn + 0.28 * pivot + 0.082 * w.caution * (1 - bend),
     child ? .04 + .26 * child.fold - .17 * child.settle : p.rollator ? .14 : 0.04 + motion.lean * drive + 0.6 * bend * (take?.[3] ?? 0),
     p.rollator ? .042 * load - .036 * limp : p.runner ? .045 * load - .35 * w.bank : tilt,
   )
   const hips = sides.map((s) => new V(p.hip * s, 0, 0).applyQuaternion(pelvisQ))
-  const feet = sides.map((s) => footPose(w, s, motion))
+  const feet = sides.map((s) => smoke ? poleFoot(w, s, smoke) : footPose(w, s, motion))
   const rise = p.runner ? jogRise(w) : motion.rise * (p.rise / 0.044) * drive * (0.95 - 0.1 * blocked)
   let y = p.legs * 0.992 + sole * p.foot - 0.006 + (rise - 0.007 * drive) * reach
   if (act) y = p.legs + sole * p.foot - .031 + act.base[1] * p.scale
@@ -262,6 +286,9 @@ export function pose(w: Walker) {
   else if (p.runner) y = p.legs + sole * p.foot - .015 + rise
   else if (seated) y = 0.425 + 0.099 * p.scale
   else y += rest * (0.009 + 0.006 * p.agility - 0.009 * blocked) - 0.011 * brake
+  // Soften the supporting knee before a shuffle. Otherwise releasing the
+  // longer leg's reach constraint pops the hips up as the shoe lifts.
+  if (smoke) y = mix(p.legs + sole * p.foot - smoke.sink, y, resume)
   if (child) y = mix(y, (p.age === 9 ? .097 : .102) * p.scale, child.down)
   if (take) y = mix(y, take[1] * p.scale, bend)
   // A sudden yield can leave a shoe well in front of the pelvis. As it
@@ -303,13 +330,14 @@ export function pose(w: Walker) {
   }
   pelvis.y = y - drop
 
-  const sway = smoke ? .227 + .012 * smoke.draw - .023 * smoke.settle : p.rollator ? .022 - .055 * load + .017 * w.caution : p.runner ? -.032 * load - w.bank + .065 * w.caution :
+  let sway = p.rollator ? .022 - .055 * load + .017 * w.caution : p.runner ? -.032 * load - w.bank + .065 * w.caution :
     motion.sway * upperDrive +
     0.006 * load -
     0.092 * headLead * drive +
     0.068 * w.caution +
     p.favor * 0.3 * drive +
     0.48 * balance
+  if (smoke) sway = mix(smoke.sway, sway, resume)
   let pitch =
     p.lean * (0.26 + 0.35 * drive) +
     0.033 * (tempo - 1) * drive +
@@ -327,11 +355,11 @@ export function pose(w: Walker) {
   if (act) pitch = .035 + act.base[3] + .007 * breath - .055 * act.lift
   if (child) pitch = .015 + .63 * child.fold - .068 * child.settle + child.bounce + .018 * slow(12) + .007 * breath
   if (take) pitch = mix(pitch, take[3] * 1.075, bend)
-  if (smoke) pitch = -.094 + .003 * breath - .003 * smoke.draw + .01 * smoke.settle
+  if (smoke) pitch = mix(smoke.pitch, pitch, resume)
   // Short shuffling steps turn the trunk together. A full stride lets
   // the shoulders counter-rotate and start a change of heading first.
   const strideTurn = smooth(0.32, 1, reach * upperDrive)
-  const twist = smoke ? -.085 + .015 * smoke.draw : act ? act.base[4] : p.rollator ? .038 * strideBeat * drive + .065 * w.caution : p.runner ? .116 * cos(wave - .29) * upperDrive + .49 * w.caution + .68 * w.bank :
+  let twist = act ? act.base[4] : p.rollator ? .038 * strideBeat * drive + .065 * w.caution : p.runner ? .116 * cos(wave - .29) * upperDrive + .49 * w.caution + .68 * w.bank :
     mix(hipTurn, motion.chestYaw * upperEnergy, 0.68 + 0.32 * strideTurn) * (1 + 0.08 * slow(33)) +
     (w.dialogue ? 0.21 : 0.08) * w.attention.headYaw * (1 - bend) * (1 - g.reading) +
     0.28 * scan +
@@ -339,10 +367,12 @@ export function pose(w: Walker) {
     0.46 * w.caution * (1 - bend) * (1 - 0.55 * g.reading) +
     0.062 * rest * slow(43, 0.48) +
     g.reading * (g.check?.[4] ?? 0) * 0.64
+  if (smoke) twist = mix(-.085 * (1 - smoke.up) - .13 * smoke.lookDown + .015 * smoke.draw, twist, resume)
   // Load the far side of the rib cage, then let the neck counterbalance
   // so the eyes can stay on the approaching person. Keep the grip steady.
   const avoid = w.brace * (1 - bend) * (1 - g.reading) * (w.callSide ? .38 : 1)
-  const roll = smoke ? .072 - .018 * smoke.draw : act ? .16 * act.base[5] : p.rollator ? -.048 * load + .019 * avoid : p.runner ? -.8 * w.bank - .039 * load + .082 * avoid : motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance + .052 * avoid
+  let roll = act ? .16 * act.base[5] : p.rollator ? -.048 * load + .019 * avoid : p.runner ? -.8 * w.bank - .039 * load + .082 * avoid : motion.chestRoll * upperDrive - 0.009 * load - 0.42 * balance + .052 * avoid
+  if (smoke) roll = mix(smoke.roll, roll, resume)
   const clapTurn = child && p.age === 9 ? child.raise * (.061 - .084 * child.open) : 0
   const chestQ = rot(yaw + twist + 0.021 * slow(13) + 0.48 * pivot + clapTurn, pitch, roll + .031 * (child?.sway ?? 0))
   // The lower back curves slightly forward, then the rib cage settles
@@ -407,16 +437,17 @@ export function pose(w: Walker) {
   const lookUp = child?.aim(chest.y + p.earRise) ?? 0
   const freeLook = act || child ? 0 : 1 - Math.max(bend, pickup, read, Math.abs(scan))
   const attention = w.attention
-  const turnWeight = freeLook * (smoke ? .36 * (1 - smoke.draw) : w.callSide ? .55 : 1)
+  const turnWeight = freeLook * (smoke ? mix(.36 * (1 - smoke.draw), 1, resume) : w.callSide ? .55 : 1)
   // Watch the top of the pattern. The eyes lead a smaller head turn.
-  const turnHead = smoke ? .14 + .24 * smoke.exhale + turnWeight * attention.headYaw + .09 * slow(16, .31) : child ? -.39 * child.turn + .86 * child.glance + .024 * slow(16) : act ? .36 * act.focus + .016 * slow(16) :
+  let turnHead = child ? -.39 * child.turn + .86 * child.glance + .024 * slow(16) : act ? .36 * act.focus + .016 * slow(16) :
     motion.look * drive +
     0.026 * slow(16) +
     0.92 * scan -
     0.12 * read -
     0.18 * bend +
     turnWeight * attention.headYaw
-  const nod = smoke ? .064 + .105 * smoke.draw - .136 * smoke.exhale + .048 * slow(17, .43) : child ? -.69 * lookUp + .35 * child.fold + .38 * child.glance - .5 * child.bounce + .024 * slow(17) : act ? -.117 - .37 * act.elevation + .024 * slow(17) :
+  if (smoke) turnHead = mix(.14 * (1 - smoke.up) - .42 * smoke.lookDown + .24 * smoke.exhale + turnWeight * attention.headYaw + .09 * slow(16, .31), turnHead, resume)
+  let nod = child ? -.69 * lookUp + .35 * child.fold + .38 * child.glance - .5 * child.bounce + .024 * slow(17) : act ? -.117 - .37 * act.elevation + .024 * slow(17) :
     p.gaze +
     motion.nod * drive +
     0.027 * slow(17, 0.35) +
@@ -425,19 +456,22 @@ export function pose(w: Walker) {
     bend * (0.53 + pitch * 0.6) +
     0.38 * pickup * (1 - bend) +
     face.nod
+  if (smoke) nod = mix(.064 + .68 * smoke.lookDown + .105 * smoke.draw - .136 * smoke.exhale + .048 * slow(17, .43), nod, resume)
   const listen = w.dialogue ? -w.callSide * (0.072 + 0.038 * (1 - w.dialogue.speaking)) : 0
   const cant = sway * .28 + .033 * slow(18, .43) + listen + turnWeight * attention.tilt - .039 * avoid
   const headQ = rot(yaw + turnHead, nod, cant)
   // Residual gaze is relative to the rotating skull. As the head catches
   // up, the irises recenter instead of adding the same turn twice.
-  const eyeYaw = smoke ? .33 * (w.gaze - attention.headYaw) : child ? -.61 * child.turn + .51 * child.glance : act ? .93 * act.focus : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
-  const eyePitch = smoke ? -.08 * smoke.draw + .034 * slow(16) : child ? .31 * lookUp + .063 * child.fold - .19 * child.glance : act ? .085 + .25 * act.elevation :
+  let eyeYaw = child ? -.61 * child.turn + .51 * child.glance : act ? .93 * act.focus : freeLook * w.gaze + 1.08 * g.eyeScan - turnHead
+  if (smoke) eyeYaw = mix(.33 * (w.gaze - attention.headYaw), eyeYaw, resume)
+  let eyePitch = child ? .31 * lookUp + .063 * child.fold - .19 * child.glance : act ? .085 + .25 * act.elevation :
     nod -
     p.gaze -
     freeLook * w.attention.down -
     bend * (0.53 + pitch * 0.6) -
     0.69 * read -
     0.38 * pickup * (1 - bend)
+  if (smoke) eyePitch = mix(-.48 * smoke.lookDown - .08 * smoke.draw + .034 * slow(16), eyePitch, resume)
   // The base of the neck follows the upper back. The upper cervical
   // segment shares the turn with the head, keeping the gaze independent
   // of the chest and carrying the chin forward when looking down.
@@ -458,7 +492,8 @@ export function pose(w: Walker) {
     const hip = hips[i].add(pelvis)
     const foot = feet[i]
     const steering = delta(yaw, foot.yaw)
-    const kneeYaw = smoke ? yaw + s * .49 : yaw + 0.43 * steering + 0.61 * drive * foot.pole + s * (0.16 * bend + (seated ? 0.14 : 0))
+    let kneeYaw = yaw + 0.43 * steering + 0.61 * drive * foot.pole + s * (0.16 * bend + (seated ? 0.14 : 0))
+    if (smoke) kneeYaw = mix(yaw + s * smoke.kneeOut, kneeYaw, resume)
     const pole = forward(kneeYaw)
     if (child) {
       // As the thighs turn horizontal, keep the knee bend facing up
@@ -617,6 +652,7 @@ export function pose(w: Walker) {
   }
   return {
     time: t,
+    smokerTime: w.smokerTime,
     smoke,
     balls: act?.balls.map(b => b.applyQuaternion(facing).add(pos)),
     face,

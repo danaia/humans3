@@ -525,9 +525,9 @@ export function portrait(p: Person, atlas: Atlas) {
     aim.y = clamp(aim.y, -0.61, 0.5)
     const lid = clamp(hood - 0.19 * aim.y + 0.045 * a.reading, 0, 0.4)
     mesh.morphTargetInfluences![0] = mix(lid, 1, blink)
-    if (a.smoke) {
-      mesh.morphTargetInfluences![1] = a.smoke.pucker
-      mesh.morphTargetInfluences![2] = a.smoke.inhale
+    if (p.smoker) {
+      mesh.morphTargetInfluences![1] = a.smoke?.pucker ?? 0
+      mesh.morphTargetInfluences![2] = a.smoke?.inhale ?? 0
     }
     hair.update(a)
   }

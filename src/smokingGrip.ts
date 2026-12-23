@@ -1,9 +1,11 @@
-import { CatmullRomCurve3, Color, type Vector3 } from 'three'
+import { CatmullRomCurve3, Color, Quaternion, type Vector3 } from 'three'
+import { smooth } from './identity'
+import { finish } from './smoke'
 import { curve, type Skin, tint, v } from './skin'
 
-// The right hand keeps its grip throughout the cycle. Work in wrist-local
+// The index and middle fingers part at release. Work in wrist-local
 // millimetres with the palm facing +X and the thumb on the +Z edge.
-export function smokingGrip(s: Skin, bind: number, scale: number, skin: Color) {
+export function smokingGrip(s: Skin, bind: number, palmRest: Vector3, scale: number, skin: Color) {
   const mm = scale / 1000
   const nail = skin.clone().lerp(new Color('#f2c7ba'), .4)
   const crease = tint(skin, .84)
@@ -22,8 +24,12 @@ export function smokingGrip(s: Skin, bind: number, scale: number, skin: Color) {
   })
   // Sweep continuous skin over each joint. The nail lies on the outside
   // of the last phalanx, opposite the soft contact pad.
+  const knuckles: { joint: number; pivot: Vector3 }[] = []
   function finger(radius: number, joints: number[][], thumb = false) {
     const path = new CatmullRomCurve3(joints.map(([x, y, z]) => v(x, y, z)))
+    const pivot = path.getPoint(.25).multiplyScalar(mm)
+    const knuckle = knuckles.length < 2 ? { joint: s.joint(palmRest.clone().add(pivot)), pivot } : null
+    if (knuckle) knuckles.push(knuckle)
     const profile = [
       [0, .1], [4, thumb ? 1.13 : 1.22], [7, 1.13], [11, .99],
       [12, 1.07], [14, .94], [17, .9], [18, .96], [21, .89],
@@ -41,7 +47,9 @@ export function smokingGrip(s: Skin, bind: number, scale: number, skin: Color) {
       const bed = i >= 19 && i <= 22 && c > .62 + .05 * (i - 21) ** 2
       const fold = (i === 12 || i === 18) && c < -.18
       const pos = at.clone().addScaledVector(back, c * r).addScaledVector(across, Math.sin(a) * r)
-      return point(pos, bed ? nail : fold ? crease : skin)
+      const vertex = point(pos, bed ? nail : fold ? crease : skin)
+      if (!knuckle) return vertex
+      return { ...vertex, bind: [bind, knuckle.joint, smooth(4, 9, i)] as [number, number, number] }
     }, { rows: [5, 12, 18, 22] })
   }
   // At the filter (y = -145, z = 19) the two pads sit 25 mm apart.
@@ -52,4 +60,19 @@ export function smokingGrip(s: Skin, bind: number, scale: number, skin: Color) {
   // The thenar pad and web blend the folded thumb into the palm.
   s.ellipsoid(bind, v(12, -46, 23).multiplyScalar(mm), v(15, 31, 17).multiplyScalar(mm), skin)
   finger(11, [[6,-23,16], [12,-39,22], [20,-54,30], [25,-75,30], [29,-95,22]], true)
+
+  const pivot = v(0, 0, 0), q = new Quaternion(), bend = new Quaternion()
+  const spreadAxis = v(1, 0, 0), curlAxis = v(0, 0, 1)
+  return (wrist: Vector3, hand: Quaternion, time: number) => {
+    const age = time - finish.release
+    const spread = smooth(-.09, .07, age) * smooth(.36, .13, age)
+    const relax = smooth(.12, .63, age)
+    knuckles.forEach(({ joint, pivot: base }, i) => {
+      q.copy(hand).multiply(bend.setFromAxisAngle(spreadAxis, (i ? 1 : -1) * (.108 * spread - .041 * relax)))
+      q.multiply(bend.setFromAxisAngle(curlAxis, .24 * relax - .09 * spread))
+      // Rotate around each knuckle, leaving its base attached to the palm.
+      pivot.copy(base).applyQuaternion(hand).add(wrist)
+      s.set(joint, pivot, q)
+    })
+  }
 }

@@ -1,3 +1,4 @@
+import { departure, finish, smokerStation, stamp, support } from './smoke'
 import { Vector3 as V } from 'three'
 import { cast, identity, clamp, drift, mix, noise, smooth, type Person } from './identity'
 import { stage, audiencePlace, sitting, cues, applause } from './audience'
@@ -179,7 +180,9 @@ export class Walker {
   readonly routine?: Routine
   show?: Routine
   private approach?: Step[]
-  readonly station: (typeof sidewalk)[number] | undefined
+  private smokeStart = 0
+  get smokerTime() { return this.time - this.smokeStart }
+  station: (typeof sidewalk)[number] | undefined
   get reader() {
     return !!this.station && !this.p.juggler && !this.p.age && !this.p.smoker
   }
@@ -267,7 +270,7 @@ export class Walker {
     this.attention = new Attention(p)
     this.target = { ...p }
     if (p.juggler) this.routine = new Routine(p.scale, rhythmSeed)
-    this.station = p.smoker ? { x: 4.083, z: -4.076, yaw: Math.PI / 2, seated: false } : p.juggler ? stage : p.age ? audiencePlace(p.age) : sidewalk[id - starts.length]
+    this.station = p.smoker ? smokerStation : p.juggler ? stage : p.age ? audiencePlace(p.age) : sidewalk[id - starts.length]
     // Opposing directions on the back crosswalk keep the callers
     // independent of the two companions and the main crossing.
     const [axis, dir, start, lane] = callSide
@@ -316,6 +319,23 @@ export class Walker {
     this.pace = this.momentum = this.next.move
     this.nextEvent = callSide || p.kai || p.runner || p.rollator ? Infinity : id === 1 ? 1.3 : 4 + id * 1.74 + 5 * p.phase
   }
+  // Hand both last footprints to the ordinary gait planner, starting the
+  // first stride from the same forefoot that pressed out the ember.
+  private leavePole(others: Walker[]) {
+    this.station = undefined
+    this.lane = -5.25
+    const { x, z, yaw } = smokerStation
+    const start = (side: number, foot: typeof stamp) => {
+      const step = this.plan(x + departure.ahead, z - departure.side, 0, side, 0)
+      step.angle = yaw + foot.angle
+      step.print.set(x + foot.ahead, 0, z - foot.side).addScaledVector(forward(step.angle), -.13 * this.p.foot)
+      return step
+    }
+    this.now = start(1, support)
+    this.next = start(-1, stamp)
+    this.advance(others)
+  }
+
   private stepTime(side: number, n: number) {
     const p = this.p
     if (p.rollator) return supportedStep(p, this.rhythmSeed, n, side).duration
@@ -369,12 +389,11 @@ export class Walker {
       from && move > 0
         ? mix(from.steer, clamp(Math.atan2(sideTravel, Math.max(0.24, p.step * move)), -0.4, 0.4), 0.56)
         : 0
-    const angle = this.p.smoker ? yaw + (side < 0 ? .24 : -.11) : yaw + steer + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
+    const angle = yaw + steer + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
     if (p.runner) print.addScaledVector(across(yaw), lead * sin(steer))
-    // The smoker rests on his left leg, right toe crossed in front.
-    print.addScaledVector(across(yaw), this.p.smoker ? (side < 0 ? .225 : .12) : width * 0.5 * side)
+    print.addScaledVector(across(yaw), width * 0.5 * side)
     const stagger = p.age ? .024 * p.scale : p.juggler ? .03 : (p.phase < 0.5 ? 1 : -1) * (0.027 + 0.065 * (1 - p.patience))
-    print.addScaledVector(forward(yaw), this.p.smoker ? (side < 0 ? .30 : .075) : side * stagger * (1 - swing) ** 2)
+    print.addScaledVector(forward(yaw), side * stagger * (1 - swing) ** 2)
     if (from && move > 0) {
       const normal = across((from.angle + angle) * 0.5)
       const sep = side * print.clone().sub(from.print).dot(normal)
@@ -507,7 +526,12 @@ export class Walker {
       return u === 0 ? 'Watching' : u < 1 ? 'Sitting down' : 'Seated'
     }
     if (this.routine) return this.routine.name(this.time)
-    if (this.p.smoker) return 'Smoking'
+    if (this.p.smoker && this.station) {
+      const t = this.smokerTime
+      if (t < finish.rise) return 'Smoking'
+      if (t < finish.release) return 'Standing up'
+      return t < finish.stamp - .4 ? 'Dropping cigarette' : 'Putting it out'
+    }
     if (this.station) return this.station.seated ? 'Seated' : 'Standing'
     if (this.action) return this.actionTime < 0 ? 'Slowing down' : actions[this.action]
     if (this.peer) return 'Close pass'
@@ -564,6 +588,24 @@ export class Walker {
     if (this.next.d < exit - 0.2) return
     const d = this.companion ? this.pairDistance(this.time) : this.center.pos[this.axis] * this.dir
     if (d < exit) return
+    if (this.p.smoker) {
+      // Like the other walkers, cut only once clear of the visible block.
+      this.station = smokerStation
+      this.smokeStart = this.time
+      this.phase = this.count = this.pace = this.momentum = this.passBoost = 0
+      this.carry.set(0, 0, 0)
+      this.passing = this.considered = null
+      this.escape = this.diagonal = undefined
+      this.burstAt = this.blockedAt = -Infinity
+      this.steppingOut = this.obstruction = 0
+      this.endPass()
+      this.prev = this.plan(0, 0, 0, -1, -1)
+      this.now = this.plan(0, 0, 0, 1, 0)
+      this.next = this.plan(0, 0, 0, -1, 1)
+      this.trips++
+      this.forecast.reset()
+      return
+    }
     if (!this.p.runner && this.axis === 'x' && !this.dialogue) {
       // Don't reappear directly in the path of the outgoing jogger.
       // Stay beyond the fade until his committed step clears the entrance.
@@ -1078,7 +1120,7 @@ export class Walker {
     )
     const detour = nearby.some((o) => o.lane === this.lane && o.action)
     const room = oncoming && !detour ? 0.54 : 0.84
-    const main = this.axis === 'x' && !this.callSide
+    const main = this.axis === 'x' && !this.callSide && !p.smoker
     // Ease inward before the shop columns start at nine metres.
     const margin = this.callSide ? .26 : .78 - .09 * smooth(6.5, 8.4, Math.abs(now.d))
     const crossing = this.crossingLane === undefined ? this.lane :
@@ -1220,7 +1262,7 @@ export class Walker {
       const aim = clamp(opening.target, turnLow, turnHigh)
       return { target: aim, pace: opening.pace, low: turnLow, high: turnHigh, yielding: false, diagonal: true }
     }
-    const diagonal = !p.kai && this.crossingLane === undefined
+    const diagonal = !p.smoker && !p.kai && this.crossingLane === undefined
       ? this.diagonalTarget(nearby, turnLow, turnHigh, yielding)
       : undefined
     if (diagonal) {
@@ -1573,8 +1615,12 @@ export class Walker {
     this.momentum = mix(this.momentum, this.pace, 1 - Math.exp(-dt * (3.65 + 1.6 * this.p.agility)))
     this.settled = mix(this.settled, speed < 0.15 ? 1 : 0, 1 - Math.exp(-dt * (2.7 + 2 * this.p.agility)))
     this.updateHands(dt * (1.36 + 0.39 * this.p.agility))
-    if (this.station) return
+    if (this.station) {
+      if (this.p.smoker && this.smokerTime >= finish.walk) this.leavePole(others)
+      return
+    }
     this.recycle(others)
+    if (this.station) return
     if (this.pending && !this.action && this.canStop) {
       this.action = this.pending
       this.pending = null
