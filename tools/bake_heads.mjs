@@ -295,6 +295,8 @@ async function bake() {
     muscle({ browInnerUp: 0.64, browOuterUp: 0.86, eyeWide: 0.32 }),
     muscle({ browDown: 0.85, eyeSquint: 0.56, cheekSquint: 0.12 }, {}, furrow),
     muscle({}, { jawOpen: 0.32, mouthClose: 0.18, mouthFunnel: 0.16 }),
+    // Full Pucker slider in Humans 2 (src/faceRig.ts).
+    muscle({}, { mouthFunnel: 0.47, mouthPucker: 0.65 }),
   ]
   function encode(fields) {
     let raw = ''

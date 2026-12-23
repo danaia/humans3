@@ -1,3 +1,4 @@
+import { cigarette } from './smoke'
 import * as T from 'three'
 import type { Atlas } from './portrait'
 import { jugglingBalls, ballRadius } from './juggle'
@@ -86,11 +87,14 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
   if (aid) group.add(aid.group)
   const props = w.p.juggler ? jugglingBalls(depth) : null
   if (props) group.add(props.mesh)
+  const smoke = w.p.smoker ? cigarette(w.p.scale, w.p.seed) : null
+  if (smoke) group.add(smoke.group)
   let device: ReturnType<typeof handset> | undefined
   let a: Pose
   function update(show: boolean) {
     a = pose(w)
     person.update(a)
+    smoke?.update(a)
     if (seatShadow) {
       seatShadow.position.set(a.pelvis.x, .003, a.pelvis.z)
       seatShadow.rotation.y = a.yaw
@@ -167,6 +171,7 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
         aid.shade.opacity = .92 * opacity
       }
       if (props) fade(props.material)
+      smoke?.fade(opacity)
       if (device?.mesh.visible) device.materials.forEach(fade)
       if (rig.group.visible) rig.fade(opacity)
       person.setDetail(pixelsPerMeter)
@@ -176,6 +181,7 @@ export function actor(w: Walker, atlas: Atlas, map: T.Texture) {
       seatShadow?.geometry.dispose()
       seatShadow?.material.dispose()
       props?.dispose()
+      smoke?.dispose()
       aid?.dispose()
       depth.dispose()
       device?.dispose()

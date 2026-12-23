@@ -151,6 +151,7 @@ export function garment(
   { hem, fronts }: ReturnType<typeof hemMotion>,
   spine: number,
   top: number,
+  head: number,
   clavicles: number[],
 ) {
   const { shirt, scale: k, trunk, waist, seat, jacket, tucked, depth: d } = p
@@ -308,6 +309,7 @@ export function garment(
   } else s.panel(40, 2 * rows, (j, row) => panel(j / 20 - 1, row), { rows: seams })
 
   trimmings(s, p, top, panel)
+  if (p.hoodUp) raisedHood(s, p, top, head)
   s.fabric = fabric.none
   if (p.bag) {
     const pack = p.outfit % 2 ? '#413732' : '#302f31'
@@ -398,6 +400,44 @@ export function garment(
   )
 }
 
+// Cross sections from the back of the hood to the drawcord channel, in
+// head-local millimetres. The opening projects above the brow and gathers
+// at the collar. Turn the fabric back inside the rim for the lining.
+function raisedHood(s: Skin, p: Person, top: number, head: number) {
+  const mm = p.headScale / 1000
+  // Depth, half-width, crown, bottom, forward sweep at the opening.
+  const sections = [
+    [-138, .2, 8, 7, 0], [-135, 30, 53, -58, 0], [-127, 53, 84, -108, 0],
+    [-109, 74, 109, -149, 0], [-83, 89, 129, -172, 0], [-52, 96, 140, -186, 0],
+    [-21, 99, 143, -189, 0], [10, 98, 140, -186, .16], [38, 92, 129, -177, .51],
+    [53, 87, 117, -170, .81], [57, 85, 114, -169, .89], [60, 86, 113, -168, .93],
+    [66, 84, 109, -165, .99], [69, 81, 106, -162, 1], [68, 77, 102, -158, 1],
+    [63, 74, 100, -155, .96], [54, 75, 103, -156, .83], [35, 81, 117, -164, .47],
+    [5, 87, 129, -173, .12], [-35, 89, 134, -172, 0], [-80, 81, 118, -161, 0],
+    [-110, 61, 92, -128, 0], [-125, 35, 60, -70, 0], [-128, .2, 8, 7, 0],
+  ]
+  const last = sections.length - 1
+  const profile = sections.map((r, j) => [j, ...r])
+  const rows = Array.from({ length: 2 * last + 1 }, (_, i) => curve(profile, i / 2))
+  s.surface(80, rows.length - 1, (a, i) => {
+    const [u, depth, width, crown, bottom, sweep] = rows[i]
+    const side = cos(a), vertical = sin(a)
+    const low = Math.max(0, -vertical)
+    const high = Math.max(0, vertical)
+    const y = mix(bottom, crown, .5 + .5 * vertical)
+    const gather = smooth(-22, -128, y) * smooth(1, 4, u) * smooth(last, last - 4, u)
+    const crease = gather * (4 * sin(y * .113 + depth * .054 + side) + 2.3 * cos(y * .19 - depth * .04))
+    const x = side * (width + 9 * low + crease)
+    const z = depth + sweep * (34 * high ** 3 + 41 * low ** 4 - 12 * low) - crease * low
+    const seam = i === 20 || (abs(side) < .001 && (vertical > 0 || u < 7))
+    const shade = (seam ? .59 : 1) * mix(1, .38, smooth(13, 16, u)) * (1 + .035 * crease)
+    // The crown follows the head. Ease into the shoulders over the neck
+    // so a glance down the street twists the cloth without moving the hem.
+    return { x: mm * x, y: mm * y, z: mm * z, c: tint(p.shirt, shade),
+      bind: [head, top, smooth(-32, -152, y)] }
+  }, { rows: [4, 10, 16, 20, 22, 26, 30, 36, 42] })
+}
+
 // Sample the same pattern (including its joint weights) for the pocket
 // facings, zipper tape and cords. Nothing floats off the chest in a turn.
 function trimmings(s: Skin, p: Person, top: number, panel: (u: number, row: number) => SurfacePoint) {
@@ -436,9 +476,10 @@ function trimmings(s: Skin, p: Person, top: number, panel: (u: number, row: numb
         const radius = neck * (1.12 + 0.17 * front) + offset * k
         const drop = (hood ? 0.082 : zip ? 0.032 : p.jacket ? 0.066 : 0.018) * front ** 2
         const back = hood ? Math.max(0, -cos(a)) ** 2 : 0
+        const gather = p.hoodUp ? 1 - front : 0
         return {
-          x: radius * sin(a),
-          y: (0.057 + height - drop - back * (0.035 + 0.085 * smooth(5, 0, i))) * k,
+          x: (radius - .014 * gather * k) * sin(a),
+          y: (0.057 + height - drop - .041 * gather - back * (0.035 + 0.085 * smooth(5, 0, i))) * k,
           z: radius * cos(a) - (0.007 + back * (0.048 + 0.017 * sin(i * 0.6))) * k,
           c: tint(suit ? '#f7f4ee' : shirt, i === profile.length - 1 ? 0.29 : i === 1 ? 0.69 : 1),
           bind: top,
@@ -483,7 +524,7 @@ function trimmings(s: Skin, p: Person, top: number, panel: (u: number, row: numb
   }
   if (hood) {
     // Folded hood fabric settles behind the shoulders.
-    s.ellipsoid(
+    if (!p.hoodUp) s.ellipsoid(
       top,
       v(0, -0.039 * k, -0.127 * p.depth),
       v(0.127 * k, 0.102 * k, 0.053 * k),

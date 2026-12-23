@@ -242,7 +242,7 @@ async function start() {
       const walker = walkers[follow]
       const p = walker.target
       const reader = walker.reader
-      const role = p.age === 9 ? 'Mia, 9' : p.age === 4 ? 'Leo, 4' : p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.kai ? 'Kai' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
+      const role = p.age === 9 ? 'Mia, 9' : p.age === 4 ? 'Leo, 4' : p.juggler ? 'Nico' : p.rollator ? 'Arthur' : p.kai ? 'Kai' : p.smoker ? 'Smoker' : reader ? 'On phone' : walker.callSide ? 'Phone call' : walker.companion ? 'Walk & talk' : ''
       if (role) showGait(false)
       const label = el('walker') as HTMLButtonElement
       label.disabled = !!role
@@ -297,7 +297,7 @@ async function start() {
       distance = 0.48
     } else if (name === 'Portrait') {
       pitch = 0.04
-      angle = 0.26
+      angle = walkers[id].p.smoker ? -.66 : 0.26
       if (walkers[id].p.age) pitch = .33
       distance = 0.94
     } else {
@@ -336,6 +336,9 @@ async function start() {
       } else if (walkers[id].p.age) {
         pitch = .065
         if (name === 'Follow') angle = -.4
+      } else if (walkers[id].p.smoker && name === 'Follow') {
+        angle = -.32
+        pitch = .055
       } else if (walkers[id].station) {
         pitch = 0.14
         if (name === 'Sidewalk' || name === 'Follow') angle = walkers[id].station?.seated ? -0.65 : 0.74
@@ -440,7 +443,9 @@ async function start() {
     look.lerp(goal, factor + close * (1 - factor))
     const yaw = angle + (target?.yaw ?? 0)
     heading += Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading)) * factor
-    const fit = Math.max(1, (phone ? 0.57 : show ? .85 + .06 * approach : pair ? .71 :
+    // Leave room for the cigarette and the start of the plume on a phone.
+    const smokingPortrait = w?.p.smoker && mode === 'Portrait'
+    const fit = Math.max(1, (phone ? 0.57 : smokingPortrait ? .62 : show ? .85 + .06 * approach : pair ? .71 :
       mode === 'Follow' ? .55 : 0) / camera.aspect)
     const d = distance * (show ? .97 + .14 * approach : 1) * fit * (height / 1.75) * (innerHeight < 550 ? 1.18 : 1)
     const r = d * Math.cos(pitch)
@@ -580,11 +585,13 @@ async function start() {
   menu(
     'camera',
     'views',
-    ['Street view', 'Overhead', 'Kai', 'Walking frame', 'Juggler', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
+    ['Street view', 'Overhead', 'Kai', 'Smoker', 'Walking frame', 'Juggler', 'Sidewalk', 'Phone view', 'Follow', 'Portrait', 'Side view', 'Front view', 'Rear view'],
     () => mode,
     (name) => {
       if (name === 'Juggler') {
         view('Follow', walkers.findIndex(w => w.p.juggler))
+      } else if (name === 'Smoker') {
+        view('Follow', walkers.findIndex(w => w.p.smoker))
       } else if (name === 'Walking frame') {
         view('Follow', walkers.findIndex(w => w.p.rollator))
       } else if (name === 'Kai') {

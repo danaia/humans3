@@ -44,7 +44,7 @@ export function buildNeck(s: Skin, top: number, neck: number, head: number, p: P
   })
 }
 
-export function accessories(s: Skin, j: number, p: Person, data: Models) {
+export function accessories(s: Skin, j: number, p: Person, data: Models, mouth = j) {
   const { face } = p
   const { sx, sy, sz, cy, cz } = dimensions(p, data)
   const width = sx * 100000,
@@ -54,7 +54,10 @@ export function accessories(s: Skin, j: number, p: Person, data: Models) {
   const front = cz + 11100 * sz
   // The fitted surface ends at the lip margins. Back the small opening
   // with a recessed mouth cavity so hair and scenery cannot show through.
-  s.ellipsoid(j, v(0, cy - 3500 * sy, cz + 8100 * sz), v(3400 * sx, 1550 * sy, 1250 * sz), '#301718', rot(), 10)
+  // A narrower backing follows the smoker’s moving lips. Its sides
+  // recede behind the corners even when the face is at rest.
+  const size = p.smoker ? v(2230 * sx, 1150 * sy, 2760 * sz) : v(3400 * sx, 1550 * sy, 1250 * sz)
+  s.ellipsoid(mouth, v(0, cy - 3500 * sy, cz + 8100 * sz), size, '#301718', rot(), p.smoker ? 24 : 10)
   if (p.glasses) {
     const frame = face === 0 ? '#231d1c' : '#48392c'
     for (const side of sides) {

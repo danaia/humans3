@@ -92,9 +92,12 @@ export function unpack(buffer: ArrayBuffer) {
     offset += delta.byteLength
     return delta
   })
+  // The smoker alone uses the studio's blended funnel and pucker.
+  const pucker = new Int8Array(buffer, offset, 3 * vertices)
+  offset += pucker.byteLength
   if (offset !== buffer.byteLength) throw Error('Unexpected portrait data')
   const expressions = muscles(template, triangles, fields)
-  return { triangles, levels, template, skinCount, vertices, faces, roots, steps, guides, expressions }
+  return { triangles, levels, template, skinCount, vertices, faces, roots, steps, guides, expressions, pucker }
 }
 export type Models = ReturnType<typeof unpack>
 
@@ -283,6 +286,47 @@ vec3 complexion(){
  return mix(tone,hairTone*(.37+.18*pore),smoothstep(.06,.98,hairline()));
 }
 `
+// Add relative targets alongside the blink, keeping the standard expression
+// shader within the WebGL vertex attribute budget. Recalculate the lighting
+// of the lips and cheeks once on this fitted head.
+function smokingTargets(geo: T.BufferGeometry, data: Models, fit: ReturnType<typeof dimensions>) {
+  const { sx, sy, sz } = fit
+  const rest = geo.getAttribute('position')
+  const normal = geo.getAttribute('normal')
+  const lips = new Float32Array(rest.array.length)
+  const cheeks = new Float32Array(lips.length)
+  for (let i = 0; i < data.skinCount; i++) {
+    const j = 3 * i
+    lips[j] = data.pucker[j] * 10 * sx
+    lips[j + 1] = data.pucker[j + 1] * 10 * sy
+    lips[j + 2] = data.pucker[j + 2] * 10 * sz
+    // Draw in the soft area below each cheekbone, clear of the jaw and lips.
+    const x = rest.getX(i), y = rest.getY(i), z = rest.getZ(i)
+    const hollow = Math.exp(-(((Math.abs(x) - .054) / .018) ** 2 +
+      ((y + .042) / .023) ** 2 + ((z - .063) / .027) ** 2))
+    cheeks[j] = -.0032 * Math.sign(x) * hollow
+    cheeks[j + 2] = -.0016 * hollow
+    // Close the sides of the funnel on the pull, leaving room for the
+    // filter at the centre. The exhale uses the unmodified pucker.
+    const seal = smooth(.081, .095, z) * smooth(.022, .006, Math.abs(y + .057)) *
+      smooth(.029, .012, Math.abs(x))
+    cheeks[j + 1] = -lips[j + 1] * seal * mix(.28, .9, smooth(.004, .012, Math.abs(x)))
+  }
+  geo.morphAttributes.normal = [new T.BufferAttribute(new Float32Array(lips.length), 3)]
+  for (const delta of [lips, cheeks]) {
+    const displaced = Float32Array.from(delta, (v, i) => rest.array[i] + v)
+    geo.setAttribute('position', new T.BufferAttribute(displaced, 3))
+    geo.deleteAttribute('normal')
+    geo.computeVertexNormals()
+    const bent = geo.getAttribute('normal')
+    const change = Float32Array.from(bent.array, (v, i) => v - normal.array[i])
+    geo.morphAttributes.position.push(new T.BufferAttribute(delta, 3))
+    geo.morphAttributes.normal.push(new T.BufferAttribute(change, 3))
+  }
+  geo.setAttribute('position', rest)
+  geo.setAttribute('normal', normal)
+}
+
 export function portrait(p: Person, atlas: Atlas) {
   const { data, sheets, tones } = atlas
   let cell = p.face, index = 0
@@ -393,6 +437,7 @@ export function portrait(p: Person, atlas: Atlas) {
   geo.morphAttributes.position = [new T.BufferAttribute(delta, 3)]
   geo.morphTargetsRelative = true
   geo.computeVertexNormals()
+  if (p.smoker) smokingTargets(geo, data, fit)
   const aim = new T.Vector3()
   const expression = new T.Vector4(0, 0, 0, 0)
   const jawBias = new T.Vector2()
@@ -480,6 +525,10 @@ export function portrait(p: Person, atlas: Atlas) {
     aim.y = clamp(aim.y, -0.61, 0.5)
     const lid = clamp(hood - 0.19 * aim.y + 0.045 * a.reading, 0, 0.4)
     mesh.morphTargetInfluences![0] = mix(lid, 1, blink)
+    if (a.smoke) {
+      mesh.morphTargetInfluences![1] = a.smoke.pucker
+      mesh.morphTargetInfluences![2] = a.smoke.inhale
+    }
     hair.update(a)
   }
   return {

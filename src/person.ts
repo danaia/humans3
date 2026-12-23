@@ -1,3 +1,5 @@
+import { lipContact } from './smoke'
+import { smokingGrip } from './smokingGrip'
 import * as T from 'three'
 import { chin, crown, mix, smooth, type Person } from './identity'
 import { hemMotion, skirt } from './cloth'
@@ -266,6 +268,10 @@ function arm(s: Skin, p: Person, side: number, skin: T.Color, clavicle: number, 
     s.set(bend, elbow, upperQ.clone().slerp(foreQ, 0.5))
     s.set(hand, wrist, handQ)
   }
+  if (p.smoker && side < 0) {
+    smokingGrip(s, hand, k, skin)
+    return updateArm
+  }
   if (calling) {
     buildCallGrip(s, hand, p, side, skin)
     return updateArm
@@ -428,9 +434,11 @@ export function makePerson(p: Person, atlas?: Atlas, callSide = 0) {
   const hem = hemMotion(s, p)
   const pleats = p.bottom === 'pleats' ? skirt(s, p, base) : undefined
   waistband(s, p, base)
-  garment(s, p, hem, spine, top, clavicles)
+  garment(s, p, hem, spine, top, head, clavicles)
   buildNeck(s, top, neck, head, p, skin)
-  if (atlas) accessories(s, head, p, atlas.data)
+  const mouth = atlas && p.smoker ? s.joint() : undefined
+  const neutral = mouth !== undefined ? lipContact(0) : undefined
+  if (atlas) accessories(s, head, p, atlas.data, mouth)
   const legs = sides.map((side) => leg(s, p, side, base))
   const arms = sides.map((side, i) => arm(s, p, side, skin, clavicles[i], side === callSide))
   const { mesh, detail } = s.mesh()
@@ -459,6 +467,10 @@ export function makePerson(p: Person, atlas?: Atlas, callSide = 0) {
       s.set(top, a.chest, a.chestQ)
       s.set(neck, a.neck, a.neckQ)
       s.set(head, a.head, a.headQ)
+      if (mouth !== undefined && neutral && a.smoke) {
+        const offset = lipContact(a.smoke.pucker).sub(neutral).multiplyScalar(p.scale)
+        s.set(mouth, offset.applyQuaternion(a.headQ).add(a.head), a.headQ)
+      }
       face?.update(a)
       legs.forEach((update, i) => update(a, i))
       arms.forEach((update, i) => update(a, i))

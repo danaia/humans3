@@ -84,6 +84,7 @@ const accessories = [
   ['#d7d5ce', '#2a1c1c'],
   ['#34221a', '#201b15'],
   ['#fce8d8', '#6b371e'],
+  ['#523a2b', '#33231e'], // Smoker
 ]
 
 // Body and temperament have independent random streams from the gait control.
@@ -172,6 +173,8 @@ export function identity(seed: number, face: number, style: number, outfit = fac
     kai,
     rollator,
     juggler: outfit === 31,
+    smoker: outfit === 42,
+    hoodUp: outfit === 42 && clothes.topStyle === 'hoodie',
     age,
     seed,
     face,

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { Color, Quaternion, Texture, Vector3 } from 'three'
+import { Color, Quaternion, Raycaster, Texture, Vector3 } from 'three'
 import { population } from '../src/crowd.ts'
+import { makePerson } from '../src/person.ts'
 import { pose } from '../src/walk.ts'
 import { hairMotion } from '../src/hairMotion.ts'
 import { cuts, haircut } from '../src/hairStyles.ts'
@@ -29,7 +30,8 @@ const ratios = []
 let attachments = 0
 for (const seed of [1, 3]) {
   const crowd = population(seed)
-  assert.equal(crowd.length, 42)
+  assert.equal(crowd.length, 43)
+  assert.equal(crowd.filter(w => w.p.smoker).length, 1)
   assert.deepEqual(crowd.slice(25, 31).map(w => w.p.face), [8, 9, 10, 11, 12, 13])
   assert.ok(crowd.slice(25, 31).every(w => !w.station && w.speed > 0))
   for (const walker of crowd) {
@@ -67,6 +69,19 @@ for (const seed of [1, 3]) {
       attachments++
     }
     const frame = pose(walker)
+    if (p.smoker) {
+      const [blink, lips, cheeks] = head.mesh.geometry.morphAttributes.position
+      assert(lips.count === blink.count && cheeks.count === blink.count)
+      assert(lips.array.some((value, i) => i % 3 === 2 && value > .008))
+      assert(cheeks.array.some(value => Math.abs(value) > .002))
+      for (const field of [lips, cheeks]) assert(!field.array.subarray(3 * data.skinCount).some(Boolean))
+      for (const [time, pucker, inhale] of [[0, 0, 0], [2.5, .94, 1], [4.3, .63, 0], [6, 0, 0]]) {
+        walker.time = time
+        head.update(pose(walker))
+        const weights = head.mesh.morphTargetInfluences
+        assert(Math.abs(weights[1] - pucker) < 1e-6 && weights[2] === inhale)
+      }
+    } else assert.equal(head.mesh.morphTargetInfluences.length, 1)
     let open = 1,
       closed = 0
     for (let time = 0; time < 9; time += 1 / 60) {
@@ -80,6 +95,24 @@ for (const seed of [1, 3]) {
     head.dispose()
   }
 }
+// The dark mouth backing must stay behind the skin at both corners,
+// including when the lips return to rest after a drag.
+const smoker = population(1).find(w => w.p.smoker)
+const model = makePerson(smoker.p, atlas)
+for (const time of [0, 1.7, 2.5, 3.55, 4.3, 6]) {
+  smoker.time = time
+  const frame = pose(smoker)
+  model.update(frame)
+  model.mesh.updateMatrixWorld(true)
+  for (const x of [-.021, -.017, .017, .021]) {
+    const start = new Vector3(x, -.06, .12).applyQuaternion(frame.headQ).add(frame.head)
+    const ray = new Raycaster(start, new Vector3(0, 0, -1).applyQuaternion(frame.headQ))
+    const [skin] = ray.intersectObject(model.face, false)
+    const [inside] = ray.intersectObject(model.mesh, false)
+    assert(skin && inside && skin.distance < inside.distance, 'Mouth backing exposed at lip corner')
+  }
+}
+model.dispose()
 // Test the weights sent to the shader as a sidewalk reader checks the
 // phone, then looks up. The eyes should converge only on the near target.
 const reader = population(1)[18]

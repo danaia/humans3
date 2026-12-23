@@ -8,7 +8,7 @@ const otherCuts = [
   'sweep', 'lob', 'curls', 'crop', 'long', 'quiff', 'chignon', 'sweep', 'crop',
   'bob', 'waves', 'curls', 'lob', 'waves', 'fade', 'bun', 'crop',
   'curls', 'sweep', 'quiff', 'waves', 'fade', 'sweep', 'curls', 'ponytail', 'sweep',
-  'chignon', 'fade', 'sweep', 'long', 'lob', 'crop', 'quiff', 'curls',
+  'chignon', 'fade', 'sweep', 'long', 'lob', 'crop', 'quiff', 'curls', 'crop',
 ] as const
 export const cuts = {
   crop: 'Crop', fade: 'Tapered coils', curls: 'Curls', sweep: 'Side sweep', quiff: 'Quiff',
@@ -32,6 +32,7 @@ export function shapeGroom(p: Person, data: Models, fit: ReturnType<typeof dimen
   const { sx, sy, sz, cy, cz, nape } = fit
   const scalp = data.faces[p.face].scalp
   const crop = cut === 'crop'
+  const closeCrop = crop && p.smoker
   const pony = cut === 'ponytail'
   const pinned = pony || cut === 'bun' || cut === 'chignon'
   const coils = cut === 'fade' || cut === 'curls'
@@ -42,7 +43,7 @@ export function shapeGroom(p: Person, data: Models, fit: ReturnType<typeof dimen
   const scale = p.headScale
   const random = seededRandom(p.seed + 830)
   const volume = (.92 + random() * .16) * (p.rollator && cut === 'sweep' ? .6 : 1)
-  const width = scale * (crop ? .0044 : coils ? .0047 : .0056)
+  const width = scale * (closeCrop ? .0022 : crop ? .0044 : coils ? .0047 : .0056)
   const center = new Vector3(0, .026, -.01).multiplyScalar(scale)
   const radii = new Vector3(.082 * sx * 1e5, .105 * scale, .096 * scale)
   const tie = new Vector3(0, pony ? .52 : cut === 'bun' ? .68 : -.18, -1).normalize()
@@ -86,6 +87,13 @@ export function shapeGroom(p: Person, data: Models, fit: ReturnType<typeof dimen
         v.x += scale * (sign * border - x) * arc
         v.z += scale * (.016 * sin(t * 5.1 + .4 * bundle) - .025 * t) * rise
         v.y += scale * (.012 * sin(5 * t) - length * t)
+      } else if (closeCrop) {
+        // Clip the nape and temples close, leaving texture on the crown.
+        const top = smooth(.043, .11, y + .013 * front)
+        const length = (.0014 + .0055 * top) * (.9 + .2 * r)
+        v.copy(root).addScaledVector(normal, scale * t * length)
+        v.y -= scale * t * .002 * (1 - top)
+        v.z -= scale * t * .004 * top
       } else if (crop) {
         const length = (p.cap ? .003 : .004 + .009 * crown) * (.8 + .4 * r)
         v.copy(root).addScaledVector(normal, scale * t * length)
@@ -178,6 +186,14 @@ export function shapeGroom(p: Person, data: Models, fit: ReturnType<typeof dimen
     if (loose || pinned) {
       for (let j = 1; j < nodes - 1; j++) {
         points[j].multiplyScalar(.6).addScaledVector(points[j - 1], .2).addScaledVector(points[j + 1], .2)
+      }
+    }
+    // Keep alternate styles tucked beneath the hood when the hair menu
+    // changes the cut. Leave the visible fringe and follicle roots in place.
+    if (p.hoodUp && !crop) {
+      const room = scale * (.009 + .015 * front * crown)
+      for (let j = 1; j < nodes; j++) {
+        points[j].sub(root).clampLength(0, room).add(root)
       }
     }
     const tiePoint = pony && !fringe && !wisp ? 1 / 1.72 : 0

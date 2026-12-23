@@ -137,6 +137,8 @@ export function population(seed: number) {
     const p = identity(seed * 90217 + i * 2137, face, style, crowd.length)
     crowd.push(new Walker(p, crowd.length, 0, 0, ['z', dir, z, -dir * 6.22]))
   }
+  const smoker = identity(61526, 5, 0, 42)
+  crowd.push(new Walker(smoker, crowd.length))
   return crowd
 }
 
@@ -179,7 +181,7 @@ export class Walker {
   private approach?: Step[]
   readonly station: (typeof sidewalk)[number] | undefined
   get reader() {
-    return !!this.station && !this.p.juggler && !this.p.age
+    return !!this.station && !this.p.juggler && !this.p.age && !this.p.smoker
   }
   handStyle: HandStyle = 'Natural'
   strap = 0
@@ -265,7 +267,7 @@ export class Walker {
     this.attention = new Attention(p)
     this.target = { ...p }
     if (p.juggler) this.routine = new Routine(p.scale, rhythmSeed)
-    this.station = p.juggler ? stage : p.age ? audiencePlace(p.age) : sidewalk[id - starts.length]
+    this.station = p.smoker ? { x: 4.083, z: -4.076, yaw: Math.PI / 2, seated: false } : p.juggler ? stage : p.age ? audiencePlace(p.age) : sidewalk[id - starts.length]
     // Opposing directions on the back crosswalk keep the callers
     // independent of the two companions and the main crossing.
     const [axis, dir, start, lane] = callSide
@@ -367,11 +369,12 @@ export class Walker {
       from && move > 0
         ? mix(from.steer, clamp(Math.atan2(sideTravel, Math.max(0.24, p.step * move)), -0.4, 0.4), 0.56)
         : 0
-    const angle = yaw + steer + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
+    const angle = this.p.smoker ? yaw + (side < 0 ? .24 : -.11) : yaw + steer + side * (p.out + 0.025 * move * noise(n, p.seed + 2))
     if (p.runner) print.addScaledVector(across(yaw), lead * sin(steer))
-    print.addScaledVector(across(yaw), width * 0.5 * side)
+    // The smoker rests on his left leg, right toe crossed in front.
+    print.addScaledVector(across(yaw), this.p.smoker ? (side < 0 ? .225 : .12) : width * 0.5 * side)
     const stagger = p.age ? .024 * p.scale : p.juggler ? .03 : (p.phase < 0.5 ? 1 : -1) * (0.027 + 0.065 * (1 - p.patience))
-    print.addScaledVector(forward(yaw), side * stagger * (1 - swing) ** 2)
+    print.addScaledVector(forward(yaw), this.p.smoker ? (side < 0 ? .30 : .075) : side * stagger * (1 - swing) ** 2)
     if (from && move > 0) {
       const normal = across((from.angle + angle) * 0.5)
       const sep = side * print.clone().sub(from.print).dot(normal)
@@ -504,6 +507,7 @@ export class Walker {
       return u === 0 ? 'Watching' : u < 1 ? 'Sitting down' : 'Seated'
     }
     if (this.routine) return this.routine.name(this.time)
+    if (this.p.smoker) return 'Smoking'
     if (this.station) return this.station.seated ? 'Seated' : 'Standing'
     if (this.action) return this.actionTime < 0 ? 'Slowing down' : actions[this.action]
     if (this.peer) return 'Close pass'

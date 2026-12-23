@@ -1,3 +1,4 @@
+import { cigaretteGrip, lipContact, type smoking } from './smoke'
 import { Vector3 as V, Quaternion as Q, Plane } from 'three'
 import type { spectator } from './audience'
 import type { Walker } from './crowd'
@@ -125,6 +126,7 @@ const turn = (x: number, y: number, z: number, a: number) => new Q().setFromAxis
 type ArmFrame = {
   child: ReturnType<typeof spectator> | null
   juggling?: CatchHand
+  smoke?: ReturnType<typeof smoking> & { head: V; headQ: Q }
   device: ReturnType<typeof phoneTarget>
   pos: V
   facing: Q
@@ -166,6 +168,29 @@ export function aimArm(w: Walker, g: ReturnType<typeof gesture>, side: number, f
   let palm = facing.clone()
   let weight = pocket
   let close = 0.24
+  if (frame.smoke && right) {
+    const { draw, settle, breath, head, headQ } = frame.smoke
+    const wrist = local(-.067 - .066 * settle, -.19 - .119 * settle + .009 * breath, .245 + .022 * settle).add(chest)
+    const raised = headQ.clone().multiply(turn(0, 1, 0, 1.88))
+      .multiply(turn(0, 0, 1, .16)).multiply(turn(1, 0, 0, -2.42))
+    const contact = lipContact(frame.smoke.pucker).applyQuaternion(headQ).multiplyScalar(k).add(head)
+      .sub(cigaretteGrip.clone().multiplyScalar(k).applyQuaternion(raised))
+    // Sweep the wrist out from the jacket, then tip the filter in.
+    wrist.lerp(contact, draw).add(local(-.035, 0, .055).multiplyScalar(4 * draw * (1 - draw)))
+    palm.multiply(turn(0, 1, 0, 1.71 - .61 * settle)).multiply(turn(0, 0, 1, .68 + .09 * settle))
+      .multiply(turn(1, 0, 0, -2.34 + .4 * settle)).slerp(raised, draw)
+    solve(wrist, local(-.31, -1, .04), 1)
+    return { palm, weight: 1, close: .35 - .09 * draw }
+  }
+  if (frame.smoke) {
+    // Tuck the fingers behind the denim with just the heel of the
+    // hand at the opening. Let the elbow settle beside the ribs.
+    const seam = pocketSeam(p, side)[1]
+    seam.add(new V(-.023, -.007, -.009).multiplyScalar(k))
+    solve(seam.applyQuaternion(pelvisQ).add(pelvis), local(.46, 0, -.57), 1)
+    palm = pelvisQ.clone().multiply(turn(0, 0, 1, -.43)).multiply(turn(1, 0, 0, .05))
+    return { palm, weight: 1, close: .1 }
+  }
   if (frame.child) {
     const { reach, settle, raise, open, bounce, sway } = frame.child
     const wrist = local(.075 * side, -.26, .43).add(shoulder)
