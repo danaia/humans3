@@ -1,223 +1,471 @@
 # Stride
 
-Thirty-five walkers and an older man using a walking frame share a city block with a street juggler, two children watching him, three phone readers, a smoker and a couple embracing outside the café. Two walkers are on separate phone calls and two walk and talk together. Live footstep planning and inverse kinematics adapt motion generated offline with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/). Run the viewer with Node 22.12 or later, npm and a browser with WebGL 2.
+**[Try it live: human-stride.web.app](https://human-stride.web.app)**
+
+**A city street of 45 animated people that runs in your browser.** They plan their own footsteps, look at each other, step around each other, make phone calls, juggle and hug.
+
+![A street crossing full of animated pedestrians](docs/images/street.jpg)
+
+Stride is written in TypeScript and drawn with [Three.js](https://threejs.org/). The people are not video clips or downloaded character models. Code builds their bodies and clothes, and works out a new pose for each person on screen as you watch.
+
+You don't need animation or graphics experience to start. If you know some JavaScript, begin with the quick start.
+
+**Contents:**
+[Quick start](#quick-start) ·
+[Things to try](#things-to-try) ·
+[The big idea](#the-big-idea) ·
+[Architecture](#architecture) ·
+[Your first changes](#your-first-changes) ·
+[Use it from code](#use-the-simulation-from-code) ·
+[Tests](#tests) ·
+[For AI agents](#for-ai-agents) ·
+[Troubleshooting](#troubleshooting) ·
+[Glossary](#glossary) ·
+[Contributing](#contributing) ·
+[License](#license-and-credits)
+
+## Quick start
+
+You need:
+
+- [Node.js](https://nodejs.org/) 22.12 or later, which includes `npm`. Check with `node --version`.
+- [Git](https://git-scm.com/).
+- A browser with WebGL 2, such as a current version of Chrome, Edge, Firefox or Safari.
 
 ```sh
+git clone https://github.com/danaia/humans3.git
+cd humans3
 npm ci
 npm run dev
 ```
 
-## Realism on Mac
+Open the address printed in the terminal, usually <http://localhost:5173>. Saved code changes appear in the browser automatically. Press `Ctrl+C` in the terminal to stop.
 
-Open **Realism** (the aperture icon on narrow screens) to adjust the image while walking or paused. Press **B** or choose **Show original** to compare the same camera and cast. **Intensity** mixes the lighting, surface detail and camera effects. At zero the viewer renders directly to the canvas. Settings are saved in this browser. **Reset** restores the starting look.
+You don't need Python, an AI model or a special graphics card. The motion data is already in the repository.
 
-- **Balanced** starts with a 2.4 megapixel limit for the scene buffers. **Fast** limits them to 1.2 megapixels and uses fewer shading and lens samples. **High** allows 4.2 megapixels for larger Retina displays. The canvas and controls stay the same size. High and Balanced look identical when the drawing buffer fits both budgets.
-- **Exposure** changes brightness in stops before highlight compression. **Contact shading** adjusts screen-space ambient occlusion around nearby surfaces. **Highlight glow** diffuses bright areas.
-- **Depth of field** follows the camera target. Try **Portrait** to soften the storefront behind a face. Set it to zero to study the full scene. Skeleton mode disables defocus to keep the rig legible.
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Runs the app while you work on it |
+| `npm test` | Runs every test |
+| `npm run build` | Checks the types and builds the site into `dist/` |
+| `npm run preview` | Serves the finished build so you can check it |
 
-The effect runs locally in WebGL 2. Without `EXT_color_buffer_float`, Stride keeps the original render path and hides the Realism menu. No model server or NVIDIA hardware is needed. The separate WebGPU cloth solver remains optional.
+## Things to try
 
-### Renderer integration
+1. **Click a person** to follow them. Drag to orbit, scroll to zoom and press `Esc` to go back.
+2. **Press `P`** to see where everyone expects to be over the next two seconds. Amber marks a predicted close pass.
+3. **Press `S`** to see the skeleton inside each person.
+4. **Open Scenarios** and choose **Near miss** to send two people towards each other.
+5. **Press `R`** to generate a new crowd.
 
-`src/realism.ts` owns the offscreen buffers and fullscreen passes. For a perspective camera with a standard centered projection, replace the final scene draw with the following pattern.
+| Predicted paths (`P`) | Skeleton (`S`) |
+| --- | --- |
+| ![Arrows on the ground showing predicted paths](docs/images/paths.jpg) | ![A walker with his skeleton drawn on top](docs/images/skeleton.jpg) |
 
-```ts
-const effects = new RealismRenderer(renderer)
+<details>
+<summary><strong>All keyboard shortcuts</strong></summary>
 
-// After updating the scene and camera each frame
-effects.render(scene, camera, camera.position.distanceTo(target))
+| Key | Action |
+| --- | --- |
+| `Space` | Play or pause |
+| `.` | Pause and step forward 1/30 second |
+| `←` `→` | Previous or next person |
+| `1`–`9` | Follow one of the first nine people |
+| `0` | Portrait of person 26 |
+| `G` / `W` / `J` | Follow Nico the juggler / Arthur with his walking frame / Kai |
+| `H` | Hair settings for the person you are following |
+| `P` / `S` | Show paths / skeletons |
+| `B` | Turn the realism effects on or off |
+| `M` | Street sounds on or off |
+| `R` | New crowd |
+| `F` | Full screen |
+| `Esc` | Close a panel or return to the street |
+| `?` | Show the controls |
+
+</details>
+
+## The big idea
+
+Everything in Stride follows from three questions:
+
+1. **Who is this person?** Height, walking style, patience, clothes.
+2. **Where are they going?** Where the next foot lands and who is in the way.
+3. **What does their body look like right now?** The position of every joint.
+
+Each question has its own data type, and each type feeds the next:
+
+```mermaid
+flowchart LR
+  Seed["Seed<br/>a number"] --> Person["Person<br/>who they are"]
+  Person --> Walker["Walker<br/>where they are going"]
+  Walker --> Pose["Pose<br/>where each joint is"]
+  Pose --> Actor["Actor<br/>what you see"]
 ```
 
-Call `effects.reset()` after cuts and changes to the lighting or settings. For a paused view, reset once and call `effects.render(scene, camera, focusDistance, false, true)` until it returns false. This resolves eight jittered samples without additional simulation ticks. Call `effects.dispose()` when retiring the renderer.
+| Type | Plain English | Made by |
+| --- | --- | --- |
+| `Person` | A character sheet: height, cadence, patience, outfit | `identity()` in [identity.ts](src/identity.ts) |
+| `Walker` | The brain and feet: route, next step, current action | `Walker` in [crowd.ts](src/crowd.ts) |
+| `Pose` | A snapshot of the skeleton at one moment | `pose()` in [walk.ts](src/walk.ts) |
+| Actor | The 3D meshes that follow the pose | `actor()` in [actor.ts](src/actor.ts) |
 
-The pipeline uses linear half-float color and depth, half-resolution occlusion with depth-aware filtering, camera reprojection, lens blur, highlight diffusion and a filmic curve. When following a person, pass the head mesh as the optional sixth argument to `render`. The renderer uses its previous transform to track facial detail and blends back to camera motion around the hair and neck. Depth and local color checks reject stale samples from moving limbs and loose hair. On Retina displays the final pass sharpens interpolation during upscaling. A paused view reuses the first sample’s shadow map. Fast movement can still cause shimmer or soft edges. The sidewalk grain and instanced leaves are seeded scene details in `src/streetDetail.ts`. They remain anchored during playback. Upscaling uses spatial filtering and the temporal pass operates at the internal render size.
+A **seed** is a starting number for the random choices. The same seed gives the same crowd, which makes bugs repeatable.
 
-## Street sounds
+### What happens in each frame
 
-Click the speaker or press **M** to turn on the street ambience. Sound starts muted and loads on demand. Pausing playback or hiding the tab fades it out. The trees, distant traffic and café chatter run on separate loops at natural speed. Nearby footsteps follow the animation, including changes in walking pace. Orbit the camera to hear people pass on either side, or switch to **Overhead** to hear the block from farther away.
+The browser calls `draw()` in [main.ts](src/main.ts) for every new frame:
 
-## Follow a walk
+```mermaid
+flowchart TD
+  A["1. Tick<br/>move every Walker forward in steps of up to 1/120 s"] --> B["2. Camera<br/>follow the selected person"]
+  B --> C["3. Pose<br/>skip people out of view, pose the rest"]
+  C --> D["4. Render<br/>draw the scene and effects"]
+  D --> A
+```
 
-- Click a person to follow them. The left and right arrows cycle through all 45 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–45. Esc returns to the street.
-- Choose **Couple** in the camera menu to follow the woman and man outside the café, people **44** and **45**. They kiss, wrap their arms around each other and rest forehead to forehead before meeting each other’s gaze again. The sequence repeats every 12 seconds. **Portrait** frames both faces and **Side view** shows the full pose.
-- Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. His label names the current trick. Try **Front view** for the patterns or **Side view** to watch his wrists cushion the catches. Press **R** to replay the show with a new crowd and routine.
-- From the juggler view press **→** once to follow Mia, age nine, and again for Leo, age four. Mia walks up first. Leo follows her and sits beside her.
-- Press **W** or choose **Walking frame** in the camera menu to follow Arthur, person **31**. Side view shows his uneven steps and how he leans on the grips. Press **R** to vary his rhythm with the next crowd.
-- Toggle **Paths** with **P** to see each walker's two-second prediction on the ground. Cyan shows a clear path and amber marks a predicted close pass. The dot marks one second, the arrowhead marks two seconds and a ring shows a walker expected to stay in place. Choose **Overhead** to compare the paths across the crowd.
-- Press **J** or choose **Kai** in the camera menu to follow person **30**, who walks briskly in a black hoodie. Try **Side view** for foot contact or **Front view** to see how he moves his shoulders through a gap. Press **R** for another crowd and different arm and route variations.
-- Click a walker's label to open **Gait & hands**. Compare six gaits on the same body. Cadence is the preferred number of steps per minute. Step length is the distance between alternate footfalls in a straight walk. People shorten their steps in turns and traffic. Changes ease in during playback.
-- **Natural** varies the movement of each arm independently. Some walkers briefly rest one hand in a pocket, adjust a jacket or hold a backpack strap. Try **Free swing**, **One pocket**, **Both pockets** or **Hand to chest** to override it. Phone actions temporarily override the hand pose.
-- Choose **Sidewalk** in the camera menu to see a standing phone reader. Press the right arrow to see the second reader, then again for the person seated by the wall. The menu also offers side, front, rear and overhead views. Drag to orbit and scroll or pinch to zoom.
-- Choose **Phone view** for a close-up of the screen. Use the arrows to cycle through the three sidewalk readers. At 0.25× speed you can see the thumb lift while the conversation glides to a stop.
-- Choose **Portrait** for a head and shoulders view. Use the arrows to compare people, drag to see their profiles and press period to step through a blink. Starting a scenario keeps this close-up. Try **Near miss** at 0.25× to see the eyes lead the head and the brows rise before the walkers pass. Zooming in from a full-body view also moves the camera target up to the head.
-- Follow a person and choose **Hair** or press **H**. Try the 12 cuts in **Portrait**, drag to check the profile, and adjust **Density** from 50% to 140%. Settings follow that person through camera changes. **Reset hair** restores their original look. Regenerating the cast starts fresh. People wearing caps keep a short cut under the hat.
-- With the opening cast, watch **02** and **15** exchange a glance and a smile in the first two seconds. Follow **07** at about seven seconds to see a frown build during a forced wait. Leave automatic events on for these examples.
-- Playback starts at **0.875×**, halfway between 0.75× and 1×. Speed changes the clock for the whole crowd. Choose 0.25× to study foot roll. Space pauses, period advances 1/30 second, S shows the skeleton, R generates the next cast and F toggles full screen. Reduced motion starts paused.
+Step 1 knows nothing about the screen. That separation lets the tests run the whole crowd without opening a browser.
 
-## Direct a scenario
+### How a step works
 
-Open **Scenarios** in street view to follow an available pedestrian, or click a person first. Selecting an action resumes playback. The label below the person shows what they are doing.
+While one foot is on the ground, the walker has already chosen where the other foot will land. The body travels smoothly between those points. Then `pose()` works backwards: if the hip is *here* and the foot is *there*, how must the knee bend? This is called **inverse kinematics**, or IK. It lets a planted foot stay still on the ground.
 
-- **Check phone** slows the walker, draws a phone, tilts the screen toward their eyes and scrolls through a conversation before they put it away.
-- **Phone call** follows caller 24. Select it again to switch between 24 and 25. One talks with broad, open-palmed gestures, the other uses shorter beats near the chest. Their hands settle as they listen. **Portrait** shows the phone grip, head tilts and mouth movement. Both calls are silent.
-- **Stop and look** settles the walker onto one foot and turns their head and shoulders to scan the street.
-- **Pick up phone** places a phone ahead of the planned stop. The walker plants both feet, crouches, lifts the phone, turns it upright and slides it into their right front pocket.
-- **Near miss** follows two oncoming walkers as they notice each other, shorten their steps and turn their shoulders to pass. The planner prefers the selected walker when a suitable pair is available.
-- **Walk around** asks the person ahead to pick up a phone. The camera follows the approaching walker as they choose a path around the crouching person. Follow person 10 in the opening scene for a spontaneous example.
-- **Walk & talk** follows companions 22 and 23 together. The walker in the sand zip-up punctuates a story with one or both hands. The listener nods, looks ahead and makes smaller gestures when replying. Switch to **Portrait** for the facial movements. The conversation is silent.
+The natural sway of the hips, chest and arms comes from recorded curves in [walks.json](src/walks.json), generated in advance with [NVIDIA Kimodo](https://research.nvidia.com/labs/sil/projects/kimodo/).
 
-**Automatic events** starts on. Switch it off to direct actions yourself. Walkers finish any action already underway and continue to avoid one another. Regenerating the crowd preserves this setting.
+## Architecture
 
-## How it works
+```text
+humans3/
+├── index.html    Page layout, buttons and panels
+├── src/          The app
+├── public/       Faces, sounds and other files the browser loads
+├── tests/        Automated checks
+├── tools/        Optional scripts that regenerate the data files
+└── docs/         Detailed design notes and images
+```
 
-Each walker gets a repeatable seed and a blend of two gait profiles, following the approach from the reef generator in `clouds/reef`. Interpolated noise varies cadence, step length, arm swing and glances. It acts on future steps and pose parameters. A planted foot retains its world-space anchor.
+The files in `src/` fall into seven modules. You can learn one at a time.
 
-The companions share a route clock and take independent steps on parallel paths. They slow together for someone crossing their path and reappear together at the start. Their dialogue drives jaw movement, glances and wrist targets. They stay together during automatic events, so individual gait edits and solo scenarios apply to the other 18 walkers.
+### 1. People: who is on the street?
 
-Build, limb lengths, patience, attention and agility vary independently of the gait preset. Build influences preferred speed, stance width, pelvic shift and time spent on both feet. Some walkers favor one leg independently of their build. Attention affects how frequently someone checks their surroundings. Patience influences passing distance and the likelihood of checking a phone.
-
-The six styles use [Kimodo-SOMA-RP-v1.2](https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2). Each source take follows a six-second straight path at a specified speed. The converter aligns alternating heel strikes and fits periodic curves to the 3D joint trajectories across several strides. It subtracts the model's smoothed ground path from the hip and ankle positions, following the [Kimodo motion representation](https://research.nvidia.com/labs/sil/projects/kimodo/assets/kimodo_tech_report.pdf). This preserves weight transfer when the planner redirects a walk. Changing gait blends the curves without restarting the step.
-
-The converter measures shoe pitch relative to the ground plane, so turning a foot outward does not exaggerate toe-down rotation. The thigh and shin define the direction of knee bend. As the leg straightens and that direction becomes ambiguous, the converter reduces its influence. The runtime combines the captured direction with steering and uses the resulting bend plane for both the IK and trouser rig.
-
-The rig uses the [FAA body dimensions](https://hf.tc.faa.gov/hfds/download-hfds/hfds_pdfs/Ch14_Anthropometry_and_biomechanics_Oct2009.pdf#page=26) as guides for shoulder breadth, ear height and the notch at the top of the breastbone. Head size varies with stature around a [figure drawing reference of 7½ heads](https://www.thedrawingsource.com/figure-drawing-proportions.html). The trunk fills the remaining height after accounting for the legs, neck and skull. Hair and hats sit outside this measurement.
-
-Each [collarbone](https://openstax.org/books/anatomy-and-physiology-2e/pages/8-1-the-pectoral-girdle) pivots independently with the arm swing. The chest and sleeve share an armhole that moves with that collarbone. The collar stays on the chest while the [neck](https://openstax.org/books/anatomy-and-physiology-2e/pages/11-3-axial-muscles-of-the-head-neck-and-back) bends and turns with the head. Compare **Side view** and **Front view** with the skeleton on to see how the shoulders move relative to the ears and hips.
-
-An untucked hem trails the hip shift. During a free swing the arm hangs from the shoulder toward the hip, with a slight bend at the elbow. The wrist swings inward as it passes the hip. Near a neighbor, the walker draws the elbow back. Sleeves and hands can brush through the clothing.
-
-For the pickup, Kimodo receives eight timed sets of targets for the two feet and the right hand. The baked take supplies hip motion, spine pitch, shoulder twist and both wrist paths. The browser adapts the crouch depth to the person's reach and solves the elbows and knees against the grip and foot targets. The phone stays flat on the pavement until the fingers close. Its size stays constant as the wrist turns it upright. The pocket opening moves with the pelvis and hides the phone progressively as it slides inside.
-
-For the phone check, ten timed targets guide the feet and right wrist from the hip to reading height and back. The viewer fits this motion to each person's shoulders and arm lengths. The sidewalk readers use the reading portion with individual weight shifts and a separate seated leg pose.
-
-The thumb pad and the message thread follow the same drag in phone coordinates. After release, the thread decelerates from the thumb's last speed while the thumb lifts and returns. Readers pause between swipes, sometimes scroll back and hold their place when they glance up. The conversation is a repeating, locally drawn texture. Only its vertical offset changes during playback, so the header and message field stay still.
-
-Each walker looks up to 2.3 seconds ahead to compare openings on either side of the person in front. They spread turns over several short steps, turn the swing foot and shoulders into the curve, and draw in the arm nearest each neighbor. The planner checks the swept shoe path, the space each body needs and the forward reach of someone bending down. If a gap narrows, the walker slows before landing and tries a smaller step before sidestepping or yielding.
-
-For a planned stop, the leading shoe lands near its final position. The hips continue forward as the trailing shoe settles. The knees soften and the torso shifts over the supporting leg. Patience and agility affect the width, stagger and timing of the stop.
-
-Both legs contribute to a single pelvis adjustment. The rig uses each take's knee bend and the walker's limb lengths to estimate how far the leg can reach. A planted shoe stays fixed while the hip gives way. An airborne shoe can lift to take up the difference. The back absorbs part of the adjustment so a long step doesn't jolt the head. These are local adaptations of the [footplant cleanup problem](https://research.cs.wisc.edu/graphics/Gallery/kovar.vol/Cleanup/).
-
-The hips load the planted foot and the chest counterbalances. The shoulders turn more independently of the pelvis as the stride lengthens, informed by [research on trunk coordination](https://pubmed.ncbi.nlm.nih.gov/20171890/). The torso and arms carry some of the previous stride's speed through a stop or restart. The forearm follows the upper arm with a small delay applied to the motion curves when the gait is blended. When a sudden yield leaves a foot ahead of the hips, the supporting knee straightens gradually as the other foot comes back underneath the body.
-
-The simulation advances in steps of at most 1/120 second and includes the fractional step on each display frame. It plans world-space footfalls and carries the body's velocity through them. Two-link inverse kinematics adapts the legs to each body and a separate toe joint lets the heel lift while the forefoot stays down. Each body is built from cross sections and skinned to a generated rig. The local JPEGs are generated surface textures for the faces and storefront.
-
-## Clothing
-
-In the opening cast, press **1** for a puff-sleeve blouse and pleated skirt, **2** for a charcoal hoodie and jeans, **3** for a navy suit, **6** for the olive overshirt and **7** for a quilted jacket with cargo trousers. Select **Front view** or **Side view** and press period to step through a stride. Regenerating the cast pairs new proportions with the patterns and palettes in `src/wardrobe.ts`.
-
-The sleeves and trouser legs follow the angle bisectors at the elbows and knees. Loose hems have damped secondary motion, with separate hinges for the open overshirt fronts. The skirt follows both thighs, including in a crouch. The fabric shader samples the garment before skinning so the weave moves with the cloth.
-
-At the two nearest detail levels, a browser with WebGPU can also run [three-drape](https://github.com/serdarozturk/three-drape) on a 112-vertex skirt with a pinned upper ring and six moving thigh colliders. The app loads the solver and its NeDO weights locally on demand. It blends the resulting hem offsets into the skinned pleats. WebGL 2 handles rendering throughout. At a distance or without WebGPU, the skirt keeps its IK and wind motion. The CPU solver runs only in the clothing test. See the [license](public/three-drape/LICENSE) and [credits](public/three-drape/NOTICE).
-
-## Shared pedestrian planning
-
-About twelve times per simulation second, `src/traffic.ts` takes a snapshot of the whole group before the next walker moves. Each person contributes nine positions spanning the next two seconds. The prediction follows the committed step, then lets sideways travel decay and forward speed approach the walker's preferred pace. A person stopping for an action is expected to brake and stay put.
-
-Each nearby pair shares one closest-approach calculation across the eight time intervals. Oncoming walkers share the sideways adjustment. At a crossing the later arrival eases off, with a consistent priority for near ties. A walker catching up uses the group's predicted positions to compare both passing lanes. Multiple conflicts constrain the same next footstep. The walking pair and directed near misses keep their coordinated routes.
-
-The eyes pick up a likely conflict before the shoulders turn. The torso shifts away, the nearer shoulder draws back and the neck compensates to keep the gaze steady. When both sides are crowded, both elbows tuck in without adding the two leans together. Motion blends on the simulation clock between forecasts.
-
-After a hold-up, some walkers briefly quicken their steps as space opens beside the person ahead. Patience and agility influence a seeded choice made once per encounter. Cadence rises over two footfalls and eases back over three, with a small forward lean. The shared forecast includes that change. A new conflict or deliberate stop can cut the burst short. The gait controls retain their original settings.
-
-Predictions guide future steps. Each footfall still checks body clearance through the entire step and checks shoes against committed footprints. A walker can still stop when there is no safe gap. A step already in progress keeps its planted foot.
-
-### Kai’s brisk walk
-
-Kai wears a black hoodie and walks at a preferred 140 steps per minute with a 64 cm step. He follows his crosswalk lane and slows down or steps aside for other pedestrians. Press **J** to follow him.
-
-### Diagonal crossings
-
-The other walkers start on straight routes. On later trips, walkers in outside lanes have a 6% chance to aim toward the middle of the far curb. Only one walker at a time can take this route. They follow that line across the road, adjusting each footfall to make room for others. Look for **Crossing diagonally** in the follow view. The overhead camera shows both directions of travel.
-
-### Arthur’s walk
-
-Arthur takes short steps along the outer edge of the crossing with a four-wheeled walker. He spends less time on his left foot and dips into the handles as it takes his weight. Each pair of steps has its own pace, including occasional hesitations. The rhythm repeats for the same crowd. Both hands track the handles, the wheels turn with distance and the crowd checks space for the front wheels when planning a crossing. `tests/rollator.mjs` checks his timing, grip, foot contact and clearance.
-
-### Nico’s juggling routine
-
-Nico alternates two-handed tricks with crossing throws. Each set shuffles all six tricks, plays each once and returns to a short cascade between them. The order is repeatable for the same crowd.
-
-| Trick | What to watch |
+| File | Job |
 | --- | --- |
-| Columns | The outside pair goes straight up together, then the middle ball rises between them. |
-| Box | The red ball travels quickly from hand to hand under two vertical throws. |
-| Three-ball flash | Three high throws give Nico time to clap before the first ball lands. |
-| Reverse cascade | Both hands throw from the outside and catch near the centre. |
-| Half shower | One hand throws over the top and the other sends its ball underneath. |
-| Tennis | The same red ball repeatedly passes over the others in alternating directions. |
+| [identity.ts](src/identity.ts) | Turns a seed into a `Person`. Also holds small math helpers such as `mix`, `clamp` and `smooth` |
+| [wardrobe.ts](src/wardrobe.ts) | Lists the outfits and colors |
 
-Kimodo supplies hip and shoulder motion over six hand cycles with both feet planted. In `src/juggle.ts`, each coloured ball has its own catch and release times. Each throw follows a parabola to the next catch. The hand and held ball share a target, and arm IK adapts the reach. Nico tracks the top of the pattern and lifts his chin for the flash. All three balls share a single instanced mesh.
+**Start here.** These files are mostly plain data and arithmetic.
 
-Press **Space** to pause and **.** to step through a catch. `tests/juggle.mjs` checks the shuffle, continuity between tricks, gravity, contacts, ball clearance, the airborne clap, limb lengths and planted feet.
+### 2. Simulation: where does everyone go?
 
-### Mia and Leo
+| File | Job |
+| --- | --- |
+| [crowd.ts](src/crowd.ts) | `population()` creates the cast. `Walker` plans steps, avoids people and runs actions |
+| [traffic.ts](src/traffic.ts) | Predicts everyone's next two seconds and spots conflicts |
+| [attention.ts](src/attention.ts) | Decides where someone looks and how they react |
+| [conversation.ts](src/conversation.ts) | Times the speaking and listening |
+| [jog.ts](src/jog.ts) | Steering and arm motion for a runner. No one in the current cast jogs, but the tests cover it |
 
-Mia walks toward Nico and starts to sit four seconds into the simulation. Leo follows with shorter, quicker steps and sits beside her just after six seconds. Each child plants both shoes and reaches forward for balance before resting their hands on their knees. Their heads and eyes follow the balls from their own height and distance.
+`crowd.ts` is the largest file. Read `population()` first, then `tick()`, then `advance()`.
 
-Every second trick, Mia smiles and claps. She offers her left palm and swings her right hand up to meet it. Her shoulders follow the stroke as the rhythm quickens and relaxes. Leo looks over at her, grins and copies her with two quick bursts and a little bounce. Press **R** to start a fresh crowd and replay their arrival. `tests/audience.mjs` checks the approaches, foot contact, sitting order, gaze, palm contacts, smiles, limb lengths and the distance between the trousers and the pavement.
+### 3. Motion: how does a body move?
 
-## Faces and hair
+| File | Job |
+| --- | --- |
+| [walk.ts](src/walk.ts) | Turns a `Walker` into a `Pose` |
+| [motion.ts](src/motion.ts) | Reads and blends the recorded walking curves |
+| [actions.ts](src/actions.ts) | Arms and gestures. `twoLink()` is the IK solver for elbows and knees |
 
-The local Humans 2 studio fits the sixteen generated faces in `public/faces.jpg`, `public/faces2.jpg`, `public/kai.jpg`, `public/arthur.jpg` and `public/audience.jpg` to [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit). Its 68 landmarks register the texture to the eyelids, nose and lips. The fitted face, eyes, blink shapes, expressions and hair guides share a single file, `public/heads.bin`. The browser changes jaw shape, cheek width and nose depth for each walker. The first twelve source crops end below the lips. For close-ups, the skin shader wraps fine detail from the same face’s cheek or beard around the chin and softens shadows baked into the cheeks.
+### 4. Characters: who does something special?
 
-During each crowd scan, a walker samples the route about 1½ and 3–4 steps ahead, including the lateral movement of the planned step. If someone is on a crossing path, the walker briefly tracks their predicted position, then looks back into the open lane. Some walkers watch the pavement for roughly 80% of a clear stretch, with brief checks to both sides. Others glance down or across the street occasionally. The eyes lead, the skull turns, and the neck follows with a smaller tilt. An approaching pedestrian or a change in direction takes priority. During a phone check the eyes converge on small patches of the moving screen.
+| File | Who |
+| --- | --- |
+| [juggle.ts](src/juggle.ts) | Nico and his six juggling tricks |
+| [audience.ts](src/audience.ts) | Mia and Leo, the children who watch him |
+| [rollator.ts](src/rollator.ts) | Arthur's walking frame |
+| [couple.ts](src/couple.ts), [embraceHands.ts](src/embraceHands.ts) | The couple outside the café |
+| [smoke.ts](src/smoke.ts), [smokingGrip.ts](src/smokingGrip.ts) | The smoker by the traffic light |
+| [phone.ts](src/phone.ts), [callGrip.ts](src/callGrip.ts) | The phone, its screen and the hand holding it |
 
-Each walker has a lightweight controller in `src/attention.ts`. With room to pass, a walker may make eye contact, briefly raise their brows, nod and smile. The other walker can return the greeting a fraction of a second later. Temperament, attention and a pause between greetings keep these exchanges occasional.
+### 5. Appearance: what do people look like?
 
-A predicted near miss briefly lifts the brows. Walkers squeezed on both sides can start frowning while still moving. Forced braking or a wait deepens the frown as the inner brows draw together, the corners of the mouth turn down and the jaw tightens. Patience affects how quickly this builds. The expression fades as the route opens. Ordinary bends and voluntary stops do not count as obstructions. Seeded variation adds quieter expressions between encounters. The controller runs on the simulation clock and needs no model server.
+| File | Job |
+| --- | --- |
+| [actor.ts](src/actor.ts) | Brings one person's body, props, shadows and skeleton view together |
+| [person.ts](src/person.ts) | Assembles the body |
+| [skin.ts](src/skin.ts) | Builds surfaces and attaches them to bones |
+| [garment.ts](src/garment.ts), [cloth.ts](src/cloth.ts), [drape.ts](src/drape.ts), [fabric.ts](src/fabric.ts) | Clothes, moving hems and skirts, and fabric texture |
+| [head.ts](src/head.ts), [portrait.ts](src/portrait.ts) | Neck, accessories, face and expressions |
+| [hair.ts](src/hair.ts), [hairStyles.ts](src/hairStyles.ts), [hairMotion.ts](src/hairMotion.ts) | Hair drawing, cuts and movement |
 
-Five sets of facial movements adapted from `humans2/src/faceRig.ts` animate the cheeks and smile, lip tension, raised brows, brow furrow and jaw. All walkers share the packed mesh offsets and changes to surface normals at every detail level. The GPU blends them using each walker's current expression weights, with independent timing for blinks.
+### 6. World and rendering: how is it drawn?
 
-Chin-to-crown height divided by cheek width uses the golden ratio as an artistic guide. The fit contributes 72% of the width and height divided by φ contributes 28%. These weights are a design choice. A [review of facial proportions](https://pubmed.ncbi.nlm.nih.gov/38228978/) found no universal ideal ratio. The measured height of the head, the person's build and the fitted facial landmarks still vary.
+| File | Job |
+| --- | --- |
+| [street.ts](src/street.ts), [streetDetail.ts](src/streetDetail.ts) | Road, buildings, trees and light |
+| [lod.ts](src/lod.ts) | Uses simpler shapes for distant people to save work |
+| [realism.ts](src/realism.ts), [realismShaders.ts](src/realismShaders.ts) | Soft shading, lens blur and glow |
+| [pathOverlay.ts](src/pathOverlay.ts) | The arrows you see with `P` |
 
-Each head has 1,152 scalp anchors. The cuts in `src/hairStyles.ts` use the Humans 2 fitted roots and guide paths, with local curves for tapered coils, buns, crops and ponytails. Nearby roots share a bend and tint. Each cut is built once when selected. Only the selected person's hair geometry changes. A damped spring in `src/hairMotion.ts` responds to head turns, acceleration, tilt and a light breeze. The GPU delays the tip of each lock by a different amount, leaving roots and ponytail ties fixed. Loose strands can intersect clothing on deep bends.
+### 7. App: what connects it all?
 
-Every walker uses [HairDeck](https://github.com/hyz317/HairDeck) profiles, including crops under caps. The studio’s `tools/head/bake_hairdeck.py` decodes 32 profiles from the [card VAE and public test latents](https://huggingface.co/hyz317/HairDeck) into [cards.json](src/cards.json). See “HairDeck card profiles” in the Humans 2 README for regeneration. Keep the [Apache 2.0 license](public/HAIRDECK-LICENSE.txt) with the derived data. Stride transports a width axis along each guide and applies the card’s bend, width and thickness in that frame. Each walker keeps their own colour, fitted roots and motion. The image generation pipeline is offline and is not needed to run Stride.
+| File | Job |
+| --- | --- |
+| [main.ts](src/main.ts) | Startup, camera, input and the frame loop |
+| [realismControls.ts](src/realismControls.ts) | The Realism panel |
+| [ambience.ts](src/ambience.ts) | Street sounds and footsteps |
+| [styles.css](src/styles.css) | The look of the interface |
 
-Hair takes one instanced draw per visible head. A broad ribbon provides coverage at a distance. In close-ups the shader adds two narrower locks and up to five fine strands per guide, with highlights aligned to the hair and filtered fiber detail. Density changes the number of active guides and their width without rebuilding buffers. Above 100% the extra fullness comes from wider locks, keeping the maximum at eight ribbons per guide.
+### Where should I look?
 
-To regenerate the head data, run `node tools/bake_heads.mjs humans2` with the studio's dependencies, Playwright Chromium and the Kai preset installed. Kai uses the coefficients and controls in the studio's `public/heads/kai.json` and a JPEG copy of `tools/references/Kai-relit.png`. The script uses the studio's local face detector, fit, shape controls and groom, then uses its meshoptimizer package to simplify the common face topology. It writes only the packed data and the [ICT](public/ICT-LICENSE.txt) and [hair shader](public/HAIR-SHADER-LICENSE.txt) notices here. Normal playback and tests need only this project.
+| I want to change… | Open |
+| --- | --- |
+| Clothes or colors | [wardrobe.ts](src/wardrobe.ts) |
+| Height, pace or personality | [identity.ts](src/identity.ts) |
+| Who appears and where they start | `population()` in [crowd.ts](src/crowd.ts) |
+| How people avoid each other | [traffic.ts](src/traffic.ts), then `navigate()` in [crowd.ts](src/crowd.ts) |
+| Body movement | [walk.ts](src/walk.ts) |
+| Buttons and shortcuts | [index.html](index.html) and [main.ts](src/main.ts) |
 
-## Automatic level of detail
+For the reasoning behind each system, read the [design notes](docs/design-notes.md).
 
-Each walker uses one skeleton at all distances. Zoom from **Overhead** to **Portrait** or follow a walker through the crowd to see detail change. Offscreen walkers still take part in the simulation and avoidance, but the renderer skips their poses when neither they nor their shadows can enter the shot. The full-body follow camera looks slightly ahead along the subject's planned movement.
+## Your first changes
 
-The renderer estimates the projected height of each head using camera depth, field of view and drawing buffer height. The estimate caps the buffer height at 1080 pixels for high-density displays. The four levels in `src/lod.ts` switch around 32, 64 and 130 projected pixels with a 9% margin on either side to avoid flickering during a stride.
+Keep `npm run dev` running while you try these. Run `git diff` to see what you changed.
 
-Clothing uses progressively coarser panels with fixed seam and cuff vertices. Faces retain the same fitted coordinates, textures and blink shapes. Hair uses fewer points per curve in the distance and adds locks continuously as the head grows on screen. All index ranges are ready before playback.
+### 1. Give someone a red hoodie
 
-During playback, the **Realism** quality setting caps drawing-buffer resolution. Sustained slow frames lower the resolution and background detail in steps while the followed subject retains its geometry detail. Pausing restores the original canvas resolution. Wide shots refresh directional shadows at about 30 Hz in **Fast** and **Balanced**. Shoe contact shadows update every frame.
+In [src/wardrobe.ts](src/wardrobe.ts), find the second line in the `men` list:
 
-## Regenerate the motion curves (optional)
+```ts
+['hoodie', 'jeans', '#404045', '#334256'],
+```
 
-The viewer includes `src/walks.json`, `src/pickup.json`, `src/phone.json` and `src/juggle.json`. Normal playback and tests run locally without Python, a model server or Kimodo weights. To change the source walks, edit the speeds and seeds in `tools/bake_walks.py`. Edit the wrist and foot targets in `tools/bake_pickup.py` or `tools/bake_phone.py` for the two reaches. The juggling take in `tools/bake_juggle.py` constrains both hands and both feet. Its 22-frame cycle matches two beats at 30 fps. The scripts use the [official Kimodo implementation](https://github.com/nv-tlabs/kimodo) on the CPU. The first run downloads the human motion checkpoint from Hugging Face. They use motion constraints with empty prompts, so no language model is required.
+The values are the top, the trousers and the color of each. Change `#404045` to `#d03030`, save, then press `2` in the browser to follow him.
 
-From the project root with Python 3.12 and [uv](https://docs.astral.sh/uv/), run
+> Edit existing outfits rather than adding lines. People refer to outfits by position, so an extra line changes other people's clothes.
+
+### 2. Start in slow motion
+
+In [src/main.ts](src/main.ts), change `defaultSpeed` from `0.875` to `0.25`. Watch how each foot rolls from heel to toe.
+
+### 3. Change a walking style
+
+In [src/identity.ts](src/identity.ts), find the `walks` table. Each row is a style, in the same order as the `styles` list above it. The first number is steps per minute. Change the first row's `110` to `80` and follow person 1. Their pace also depends on their build and personality, so it won't be exactly 80.
+
+The tests check for natural movement, so a bold experiment may make one fail. Undo it, or work out what the test is protecting.
+
+## Use the simulation from code
+
+You can run the crowd without a browser. Save this as `hello.ts` in the project folder:
+
+```ts
+import { population } from './src/crowd'
+import { pose } from './src/walk'
+
+const crowd = population(1) // The seed. Try 2 for a different crowd.
+
+// Simulate two seconds, 1/120 second at a time.
+for (let i = 0; i < 240; i++) {
+  for (const walker of crowd) walker.tick(1 / 120, crowd)
+}
+
+const first = crowd[0]
+console.log(crowd.length, 'people')
+console.log('Person 1 is', first.status)
+console.log('Head height:', pose(first).head.y.toFixed(2), 'm')
+```
+
+Run it with `npx tsx hello.ts`.
+
+Useful parts of a `Walker`:
+
+| Code | Meaning |
+| --- | --- |
+| `walker.p` | Their `Person` data |
+| `walker.status` | What they are doing, as text |
+| `walker.center.pos` | Their position on the ground |
+| `walker.speed` | Speed in metres per second |
+| `walker.request('look')` | Ask them to stop and look. Also accepts `'phone'` and `'pickup'`. Seated, talking and some named characters ignore it |
+| `walker.setGait(4)` | Ease into another walking style, numbered 0–5 |
+
+Distances are in metres and time is in seconds. `y` points up, the main crosswalk runs along `x` and the sidewalks run along `z`. The app counts people from 1, but the code counts from 0, so person 2 is `crowd[1]`.
+
+Stride is an app, not a package on npm. To reuse a part, copy it with the files it imports.
+
+## Tests
+
+Run everything before you share a change:
 
 ```sh
-uv venv --python 3.12
-uv pip install torch==2.16.0 transformers==5.1.0 peft==0.22.0 hydra-core einops 'numpy<2.4' scipy
-SKIP_MOTION_CORRECTION_IN_SETUP=1 uv pip install --no-deps 'git+https://github.com/nv-tlabs/kimodo.git@e1c219c99b4b94ba48be1fb6a1cbc64ecee4c954'
-.venv/bin/python tools/bake_walks.py
-.venv/bin/python tools/bake_pickup.py
-.venv/bin/python tools/bake_phone.py
-.venv/bin/python tools/bake_juggle.py
+npm test
+npm run build
+```
+
+The full suite can take a minute or so. While you work, run just the file you need:
+
+```sh
+npx tsx tests/traffic.mjs
+```
+
+| If you changed… | Run |
+| --- | --- |
+| Walking or feet | `tests/walk.ts`, `tests/shoes.ts` |
+| Avoidance | `tests/traffic.mjs`, `tests/scenarios.ts` |
+| Faces, hair or gaze | `tests/heads.mjs`, `tests/attention.mjs` |
+| Clothes | `tests/cloth.mjs` |
+| Rendering or detail levels | `tests/realism.mjs`, `tests/lod.mjs` |
+| A character | `tests/juggle.mjs`, `tests/audience.mjs`, `tests/rollator.mjs`, `tests/smoker.mjs`, `tests/jog.mjs` |
+
+The tests are ordinary scripts. They simulate people, measure things such as whether a planted foot slips, and stop with an error if something is wrong. The numbers they print are measurements, not failures.
+
+## For AI agents
+
+This section is for coding agents, and for people directing one. It covers how to run Stride, rebuild it elsewhere and extend it safely. Read [The big idea](#the-big-idea) and [Architecture](#architecture) first.
+
+To hand the project to an agent, start with a prompt like this:
+
+> Read the "For AI agents" section of README.md. Then [your task]. Follow the rules, run the listed checks and report anything that fails.
+
+### Set up and check
+
+```sh
+npm ci
+npx tsc --noEmit
 npm test
 ```
 
-The noise seeds select specific takes. Different inference platforms can produce different samples. Inspect both feet in side view after regenerating.
+All three should finish without errors before you change anything. The dev server (`npm run dev`) keeps running until it is stopped, so start it in the background. The simulation runs in Node, so most changes can be checked without a browser. Changes to appearance still need one.
 
-## References and limits
+### Rules that must stay true
 
-The [overhead crossing](https://www.youtube.com/watch?v=26F_EcacVPU) informed spacing using its preview frames. Frame sequences from [a closer crossing](https://www.pexels.com/video/19329367/), [a sidewalk](https://www.pexels.com/video/15202165/) and [pedestrians at a station](https://www.pexels.com/video/19751858/) informed toe-off, carrying posture and street timing. The style names describe the selected takes and hand-tuned parameters. No motion measurements were extracted from those videos.
+1. **Same seed, same crowd.** In the simulation, use `seededRandom` or `noise`, never `Math.random()`. An extra call to an existing random stream changes every value after it. Give a new trait its own stream, as `traits()` does in `identity.ts`.
+2. **Simulation time only.** Drive movement from `walker.time` and the `dt` passed to `tick()`.
+3. **The simulation stays independent of the page.** `crowd.ts`, `walk.ts` and the files they import must load in Node. Don't use `document`, `window` or `fetch` when they load.
+4. **Data flows one way.** `Person` → `Walker` → `Pose` → actor. Drawing code must not steer a walker.
+5. **Planted feet don't move.** Change future steps, not the one already on the ground.
+6. **Order is meaning.** People, faces, outfits and walking styles are looked up by position. Add people at the end of `population()`. Don't insert or reorder.
+7. **Units are fixed.** Metres, seconds and radians, with `y` up.
+8. **Generated files are not edited by hand.** These are `public/heads.bin` and the `.json` files in `src/`.
 
-Sixteen walkers head east or west through the main crosswalk. Fourteen walk along the sidewalks, passing behind the trees from one end of the block to the other. Walkers 35–42 start beyond the two shop corners. They compare arrival times at each intersection and shorten their steps to let someone through. The two companions share one outer crosswalk. The callers use the other, walking in opposite directions.
+### Recipe: add a person
 
-Some pedestrians take a diagonal route across the street when the approach is clear. Walkers also turn diagonally into open space when pedestrians bunch up. Walkers look two seconds ahead for head-on encounters and closing gaps between pairs. They compare routes around both sides, signal their intended path through their movement and briefly quicken their steps when the passing route is clear. They can slow to let someone clear a gap and keep to an opening across several steps. They continue toward the far end of their route and fade over the last 1.7 metres near the buildings and reappear at the opposite end in their original lane. Their steps and planted footprints move together while invisible. If the entrance is crowded, they start a little farther back. Follow mode fades briefly between ends of the block. Passing, glances and stops use local procedural rules. The crowd shares sixteen base face textures. Spacing uses body clearances and foot targets. Hair, loose clothes and fingers can still intersect in close-ups. Pedestrians between the camera and the subject fade during follow mode.
+At the end of `population()` in `src/crowd.ts`, just before `return crowd`:
 
-## Verification
+```ts
+const guest = identity(seed * 51437, 3, 2, 9) // seed, face, style, outfit
+crowd.push(new Walker(guest, crowd.length, 0, 0, ['z', 1, -27, -6.22]))
+```
 
-The straight-crossing check in `tests/walk.ts` uses the first five casts on an empty route. It measures knee bend at heel strike and late in single support, peak-to-peak hip travel and root mean square head acceleration. The thresholds are specific to this rig and help catch animation regressions.
+The last list is the route: axis, direction (`1` or `-1`), starting point and lane.
 
-`npm test` checks repeatable generation, head proportions, blink timing, hair roots and inertia, head reprojection, shoulder alignment, neck stretch, limb lengths, contact drift, ground clearance, spacing, knee continuity and live gait edits. It checks one-way travel and invisible resets, gaze during lane changes, eye and head timing, reactions to close passes, phone tracking and shared expression buffers. `tests/traffic.mjs` checks shared prediction order, early reactions, opposing passes, a braking leader and unimpeded parallel lanes. The suite verifies detail transitions, culling bounds, shadow rendering ranges and ground contact for the rendered shoes at all four detail levels. It also checks three stationary actions on the 18 walkers, phone orientation, hand poses, grip accuracy, the opening pass and 30 encounters across five crowds. The clothing tests cover outfit consistency, hem inertia, pausing, skirt simulation and crouch bounds. `npm run build` type-checks and builds the static viewer in `dist`. Use `npm run preview` to inspect that build.
+- Use faces 0–11, styles 0–5 and outfits 0–30. Higher face and outfit numbers include the named characters, and outfit 45 doesn't exist.
+- Start well away from other people. Starting this same guest at `-11` made two tests fail, one because people came too close together.
+- `tests/heads.mjs` expects exactly 45 people. Update that number, and the "45 people" text in `index.html` and this README.
+
+### Recipe: add an action
+
+1. Add an entry to `actions` in `src/crowd.ts`, such as `wait: 'Wait'`. The walker can now stop for it, and it appears in the Scenarios menu.
+2. Add a matching icon to `icons` in `src/main.ts`. The type check fails until you do.
+3. Set how long it lasts in `Walker.duration`. The default is about 2.5 seconds.
+4. For a new movement, add its timing to `gesture()` and its arm targets to `aimArm()`, both in `src/actions.ts`. Without this, the person simply stands still.
+5. Add a check to `tests/scenarios.ts`.
+
+### Other extensions
+
+| Goal | Start with | Watch out for |
+| --- | --- | --- |
+| A new outfit | Change a row in `wardrobe.ts` | Adding a row shifts other people's outfits |
+| A new walking style | `styles` and `walks` in `identity.ts`, plus a matching entry in `walks.json` | A seventh style changes the random blend for the whole crowd |
+| A character with a routine | `juggle.ts` and how `crowd.ts`, `walk.ts` and `actor.ts` use it | Give it a test like `tests/juggle.mjs` |
+| A new prop | `phone.ts` or `rollator.ts`, attached in `actor.ts` | Free its geometry and materials in `dispose()` |
+| A new place | `street.ts`, plus `ends`, `starts` and `population()` in `crowd.ts` | Routes and lanes are matched to this street by hand |
+
+### Rebuild it in another project or engine
+
+Build in this order and get each stage working before the next. Each one is useful alone.
+
+| Stage | Build | Copy or port from | Done when |
+| --- | --- | --- | --- |
+| 1 | Seeded people | `identity.ts`, `wardrobe.ts` | The same seed gives identical people |
+| 2 | One walker on an empty street | `Walker`, `motion.ts`, `walks.json` | Steps alternate and the body moves smoothly |
+| 3 | A stick figure | `walk.ts`, `twoLink()` in `actions.ts` | Planted feet don't slide and bones keep their length |
+| 4 | A crowd | `traffic.ts`, `navigate()` in `crowd.ts` | People pass without overlapping |
+| 5 | Bodies and clothes | `skin.ts`, `person.ts`, `garment.ts` | Shoes meet the ground |
+| 6 | Faces, hair and gaze | `portrait.ts`, `hair.ts`, `attention.ts` | Eyes move before the head |
+| 7 | Characters, street and effects | The remaining modules | It matches the original side by side |
+
+The files import each other, so for a TypeScript project it is easier to copy all of `src/` and remove what you don't need. For another engine, port stages 1–4 first: they are mostly math, with Three.js used for vectors and rotations. Compare your numbers with the original using the [Node example](#use-the-simulation-from-code).
+
+Check [License and credits](#license-and-credits) before copying anything. Keep the third-party notices with the files they cover.
+
+### Before you say it is done
+
+- [ ] `npm test` and `npm run build` pass. If you changed a test, explain why.
+- [ ] The same seed still gives the same result twice.
+- [ ] Visible changes were checked in a browser, with no console errors.
+- [ ] New behavior has a test, and this README still matches the code.
+- [ ] Your report lists anything you skipped or could not check.
+
+## Troubleshooting
+
+| Problem | Try |
+| --- | --- |
+| `npm ci` fails or complains about the engine | Check that `node --version` is 22.12 or later |
+| "Unable to load Stride" | Turn on hardware acceleration in the browser, then reload. The browser console has the full error |
+| It runs slowly | Open **Realism** and choose **Fast**, or press `B`. A smaller window also helps |
+| There is no Realism button | Your graphics hardware lacks a feature it needs. The rest of the app still works |
+| It starts paused | Your system asks for reduced motion. Press `Space` |
+| There is no sound | Sound starts off. Press `M` |
+
+## Glossary
+
+| Word | Meaning |
+| --- | --- |
+| **Cadence** | Steps per minute |
+| **Gait** | A style of walking |
+| **Inverse kinematics (IK)** | Working out joint angles from where a hand or foot needs to be |
+| **Level of detail (LOD)** | Drawing simpler shapes for things that look small |
+| **Mesh** | A 3D surface made of triangles |
+| **Pose** | The position of every joint at one moment |
+| **Seed** | The number that makes random choices repeatable |
+| **Shader** | A small program that runs on the graphics card |
+| **Skinning** | Making a mesh bend with the bones inside it |
+| **Tick** | One small step of simulated time |
+
+## Regenerating the data (optional)
+
+You can skip this unless you want to change the source motion or faces. The scripts in [tools/](tools/) are run by hand, and their results are saved in the repository.
+
+- **Motion:** the Python scripts create `walks.json`, `pickup.json`, `phone.json` and `juggle.json` with Kimodo. Follow the [setup steps](docs/design-notes.md#regenerate-the-motion-curves-optional).
+- **Faces:** `bake_heads.mjs` creates `public/heads.bin`. It needs Humans 2, a separate project that isn't included here.
+
+## Contributing
+
+1. Fork the repository and create a branch: `git switch -c my-change`.
+2. Make one focused change.
+3. Run `npm test` and `npm run build`.
+4. Look at the result in the browser. For movement, check **Side view** at 0.25× speed.
+5. Open a pull request that says what changed and why. Add a before-and-after picture if it is visible.
+
+Two habits keep the project working:
+
+- **Use the seeded helpers.** Call `seededRandom` or `noise` from [identity.ts](src/identity.ts) instead of `Math.random()`, so crowds stay repeatable.
+- **Use simulation time.** Animate from `walker.time`, not the system clock, so pause and slow motion work.
+
+Found a bug? Open an issue with your browser, the person's number and the steps to reproduce it.
+
+## License and credits
+
+**This project does not have a license yet.** Until a `LICENSE` file is added, the usual copyright rules apply and permission to reuse the code has not been granted.
+
+Stride builds on the work of others:
+
+| Project | Used for | Terms |
+| --- | --- | --- |
+| [Three.js](https://threejs.org/) | 3D graphics | MIT |
+| [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo) | Source motion, generated in advance | See the project |
+| [USC ICT FaceKit](https://github.com/USC-ICT/ICT-FaceKit) | Face shapes | [MIT](public/ICT-LICENSE.txt) |
+| [HairDeck](https://github.com/hyz317/HairDeck) | Hair shapes | [Apache 2.0](public/HAIRDECK-LICENSE.txt) |
+| Hair shader by Sander Mørch-Jensen | Hair shading | [MIT](public/HAIR-SHADER-LICENSE.txt) |
+| [three-drape](https://github.com/serdarozturk/three-drape) and NeDO | Optional skirt simulation | [Apache 2.0](public/three-drape/LICENSE), [notice](public/three-drape/NOTICE) |
+
+The research and video references are in the [design notes](docs/design-notes.md#references-and-limits).
