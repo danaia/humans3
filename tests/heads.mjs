@@ -82,11 +82,11 @@ for (const seed of [1, 3]) {
         assert(Math.abs(weights[1] - pucker) < 1e-6 && weights[2] === inhale)
       }
     } else if (p.couple) {
-      for (const time of [2.3, 7.95]) {
+      for (const [time, pucker] of [[2.3, 1], [4.5, 0], [7.95, 0], [9.4, 0]]) {
         head.update({ ...frame, time })
         const [lid, lips] = head.mesh.morphTargetInfluences
         assert.equal(lid, 1)
-        assert.equal(lips, 1)
+        assert.equal(lips, pucker)
       }
       head.update(frame)
       assert.equal(head.mesh.morphTargetInfluences[1], 0)

@@ -525,7 +525,10 @@ export class Walker {
     )
   }
   get status() {
-    if (this.partner) return embrace(this.time).kiss > .94 ? 'Kissing' : 'Hugging'
+    if (this.partner) {
+      const { kiss, cuddle } = embrace(this.time)
+      return kiss > .94 ? 'Kissing' : cuddle > .72 ? 'Cuddling' : 'Hugging'
+    }
     if (this.dialogue) return this.dialogue.speaking > 0.1 ? 'Talking' : 'Listening'
     if (this.p.age) {
       if (this.speed) return 'Walking over'

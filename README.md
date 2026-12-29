@@ -39,7 +39,7 @@ Click the speaker or press **M** to turn on the street ambience. Sound starts mu
 ## Follow a walk
 
 - Click a person to follow them. The left and right arrows cycle through all 45 people. The numbers 1–9 select the first nine. Press **0** for portrait 26, then **→** to see 27–45. Esc returns to the street.
-- Choose **Couple** in the camera menu to follow the woman and man outside the café, people **44** and **45**. They smile and lean in for two kisses during a 12-second embrace. **Portrait** frames both faces and **Side view** shows the full pose.
+- Choose **Couple** in the camera menu to follow the woman and man outside the café, people **44** and **45**. They kiss, wrap their arms around each other and rest forehead to forehead before meeting each other’s gaze again. The sequence repeats every 12 seconds. **Portrait** frames both faces and **Side view** shows the full pose.
 - Press **G** or choose **Juggler** in the camera menu to follow Nico, person **32**, beside the storefront. His label names the current trick. Try **Front view** for the patterns or **Side view** to watch his wrists cushion the catches. Press **R** to replay the show with a new crowd and routine.
 - From the juggler view press **→** once to follow Mia, age nine, and again for Leo, age four. Mia walks up first. Leo follows her and sits beside her.
 - Press **W** or choose **Walking frame** in the camera menu to follow Arthur, person **31**. Side view shows his uneven steps and how he leans on the grips. Press **R** to vary his rhythm with the next crowd.

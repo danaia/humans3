@@ -406,14 +406,14 @@ console.log({ closest, shoeGap, longestWait, passes, glanced })
 if (closest < 0.6 || closest > 0.73 || shoeGap < 0.14 || longestWait > 8 || passes < 25 || glanced < 25)
   throw Error('Crowd spacing, yielding or awareness regression')
 
-// Sample both directions of the kiss and the return to the hug. The two
+// Follow the kiss, the forehead contact and the return to eye contact. The two
 // partners intentionally get closer than strangers on the crossing.
 const partners = population(1).filter(w => w.partner)
 if (partners.length !== 2 || partners[0].partner !== partners[1] || partners[1].partner !== partners[0])
   throw Error('Missing sidewalk couple')
 const feet = partners.map(w => pose(w).limbs.map(l => l.foot.ankle.clone()))
 let lowestWrist = Infinity, highestWrist = -Infinity
-let kisses = 0
+let kisses = 0, restingFrames = 0
 let touching = false
 for (let i = 0; i <= 12 * 60; i++) {
   const frames = partners.map((w, j) => {
@@ -431,8 +431,19 @@ for (let i = 0; i <= 12 * 60; i++) {
   const wrap = a.limbs[1]
   const waist = wrap.wrist.clone().sub(b.pelvis).applyQuaternion(b.pelvisQ.clone().invert())
   if (waist.y < .14 || waist.y > .235 || waist.z > -.025 || waist.x > -.1 ||
-      wrap.elbow.y > b.limbs[0].elbow.y - .09 || a.limbs[0].wrist.y < b.chest.y - .065)
-    throw Error('Expected left arm under his arm at the waist and right hand on his shoulder')
+      wrap.elbow.y > b.limbs[0].elbow.y - .09)
+    throw Error('Expected left arm under his arm at the waist')
+  if (partners[0].status !== partners[1].status) throw Error('Embrace out of sync')
+  if (partners[0].status === 'Kissing' && a.limbs[0].wrist.y < b.chest.y - .065)
+    throw Error('Missing hand on shoulder during kiss')
+  const brow = new V(.01, .072, .076).applyQuaternion(a.headQ).add(a.head)
+  const temple = new V(-.046, .029, .081).applyQuaternion(b.headQ).add(b.head)
+  if (brow.distanceTo(temple) < .007) {
+    const back = a.limbs[0].wrist.clone().sub(b.chest).applyQuaternion(b.chestQ.clone().invert())
+    if (partners[0].status !== 'Cuddling' || kisses !== 1 || back.z > -.075 || back.y > -.13)
+      throw Error('Expected a cuddle with both arms around him after the kiss')
+    restingFrames++
+  }
   lowestWrist = Math.min(lowestWrist, waist.y)
   highestWrist = Math.max(highestWrist, waist.y)
   if (a.chest.distanceTo(b.chest) < .25 || a.head.distanceTo(b.head) < .2)
@@ -445,7 +456,8 @@ for (let i = 0; i <= 12 * 60; i++) {
   if (contact && !touching) kisses++
   touching = contact
 }
-if (kisses !== 2 || touching) throw Error('Expected two kisses separated by a hug')
+if (kisses !== 1 || touching || restingFrames < 180 || partners[0].status !== 'Hugging')
+  throw Error('Expected one kiss followed by at least three seconds resting together')
 if (highestWrist - lowestWrist < .025) throw Error('Missing hand movement along the waist')
 
 // Follow the companions across two simultaneous fades and resets.
