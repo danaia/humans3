@@ -455,9 +455,9 @@ Found a bug? Open an issue with your browser, the person's number and the steps 
 
 ## License and credits
 
-**This project does not have a license yet.** Until a `LICENSE` file is added, the usual copyright rules apply and permission to reuse the code has not been granted.
+Stride's own code is released under the [MIT License](LICENSE). You can use, change and share it, including in commercial work, as long as you keep the copyright and license notice.
 
-Stride builds on the work of others:
+Stride also builds on the work of others. Those parts keep their own terms:
 
 | Project | Used for | Terms |
 | --- | --- | --- |
